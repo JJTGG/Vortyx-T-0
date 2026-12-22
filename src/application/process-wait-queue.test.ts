@@ -157,7 +157,7 @@ describe("process wait queue", () => {
       expiresAt: "2026-09-22T05:00:00.000Z",
     }
 
-    const queue: WaitQueue = {
+    const queue: WaitQueue & { entries: WaitQueueEntry[] } = {
       entries: [],
       enqueue(entry: WaitQueueEntry): void {
         this.entries.push(entry)

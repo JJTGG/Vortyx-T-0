@@ -7,7 +7,7 @@ export function createWaitRecommendation(
   reason: string,
   reconsiderWhen: ReconsiderCondition,
   expiresAt: string,
-): Recommendation {
+): Extract<Recommendation, { action: "WAIT" }> {
   return {
     action: "WAIT",
     reason,
