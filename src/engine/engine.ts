@@ -98,6 +98,7 @@ export class ProactivityEngine {
 
   private buildEvaluationContext(
     eventId: string,
+    now: string,
   ): EvaluationContext {
     if (!this.feedbackQuery) {
       return {
@@ -109,6 +110,7 @@ export class ProactivityEngine {
       feedback: getFeedbackContext(
         eventId,
         this.feedbackQuery,
+        now,
       ),
     }
   }
@@ -184,9 +186,12 @@ export class ProactivityEngine {
       }
     }
 
-    const context = this.buildEvaluationContext(
-      decisionEventId,
-    )
+    let context: EvaluationContext
+    try {
+      context = this.buildEvaluationContext(decisionEventId, now)
+    } catch {
+      return { action: "SILENCE", reason: "Feedback context is invalid or unavailable", eventId: decisionEventId, source: "deterministic" }
+    }
 
     let raw: unknown
     const controller = new AbortController()

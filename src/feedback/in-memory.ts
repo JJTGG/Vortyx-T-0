@@ -1,3 +1,4 @@
+import { snapshotFeedback } from "@/feedback/validate"
 import type {
   FeedbackEntry,
   FeedbackRecorder,
@@ -10,17 +11,17 @@ export class InMemoryFeedbackRecorder
   private readonly entries: FeedbackEntry[] = []
 
   record(entry: FeedbackEntry): void {
-    this.entries.push(entry)
+    this.entries.push(snapshotFeedback(entry))
   }
 
   getEntries(): FeedbackEntry[] {
-    return [...this.entries]
+    return structuredClone(this.entries)
   }
 
   getByEventId(eventId: string): FeedbackEntry[] {
-    return this.entries.filter(
+    return structuredClone(this.entries.filter(
       (entry) => entry.eventId === eventId,
-    )
+    ))
   }
 
   getRecent(limit: number): FeedbackEntry[] {
@@ -30,7 +31,7 @@ export class InMemoryFeedbackRecorder
       )
     }
 
-    return this.entries.slice(-limit).reverse()
+    return limit === 0 ? [] : structuredClone(this.entries.slice(-limit).reverse())
   }
 
   clear(): void {

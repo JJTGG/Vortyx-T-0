@@ -12,7 +12,7 @@ export class RuleBasedIntelligenceProvider
     _state: UserState,
     context: EvaluationContext,
   ): Promise<Recommendation> {
-    if (context.feedback.length > 0) {
+    if (context.feedback.length > 0 && context.feedback.every(entry => Object.hasOwn(entry.data, "useful") && entry.data.useful === true)) {
       return {
         action: "SPEAK",
         reason: "Relevant feedback is available",
@@ -22,6 +22,10 @@ export class RuleBasedIntelligenceProvider
         message:
           "This interaction is informed by previous feedback.",
       }
+    }
+
+    if (context.feedback.length > 0) {
+      return { action: "SILENCE", reason: "Feedback does not consistently support an interaction", evidence: [] }
     }
 
     return {

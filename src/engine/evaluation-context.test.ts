@@ -76,6 +76,7 @@ describe("engine evaluation context", () => {
     const decision = await engine.evaluate(
       event,
       state,
+      "2026-09-22T04:01:00.000Z",
     )
 
     expect(decision.action).toBe("SPEAK")

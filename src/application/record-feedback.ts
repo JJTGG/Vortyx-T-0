@@ -1,3 +1,4 @@
+import { snapshotFeedback } from "@/feedback/validate"
 import type { EventLifecycleState } from "@/lifecycle/types"
 import type {
   FeedbackEntry,
@@ -17,13 +18,13 @@ export function recordFeedback(
     )
   }
 
-  const entry: FeedbackEntry = {
+  const entry = snapshotFeedback({
     eventId,
     data,
     recordedAt,
-  }
+  })
 
-  recorder.record(entry)
+  recorder.record(structuredClone(entry))
 
   return entry
 }
