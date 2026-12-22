@@ -139,12 +139,12 @@ export class ProactivityEngine {
     if (checkDuplicates) {
       const duplicate = state.recentEvents.some(
         (recentEvent) =>
-          recentEvent.type === event.type &&
+          recentEvent.id === event.id || (recentEvent.type === event.type &&
           recentEvent.source === event.source &&
           areEventDataEqual(
             recentEvent.data,
             event.data,
-          ),
+          )),
       )
 
       if (duplicate) {
@@ -280,14 +280,23 @@ export class ProactivityEngine {
           source: "deterministic",
         }
 
-      case "RECONSIDER":
-        return this.evaluateEvent(
+      case "RECONSIDER": {
+        const decision = await this.evaluateEvent(
           event,
           state,
           false,
           decisionEventId,
           now,
         )
+        if (wait.action !== "WAIT" || decision.recommendation?.action !== "WAIT") return decision
+        const next = decision.recommendation
+        const expiresAt = parseTimestamp(next.expiresAt) > parseTimestamp(wait.expiresAt)
+          ? wait.expiresAt : next.expiresAt
+        if (next.reconsiderWhen.type === "time" && parseTimestamp(next.reconsiderWhen.at) >= parseTimestamp(expiresAt)) {
+          return { action: "SILENCE", reason: "WAIT retry would exceed its deadline", eventId: decisionEventId, source: "deterministic" }
+        }
+        return { ...decision, recommendation: { ...next, expiresAt } }
+      }
     }
   }
 }

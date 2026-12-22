@@ -1,3 +1,4 @@
+import { runSerial } from "@/application/serial"
 import type { Event } from "@/events/types"
 import type { ProactivityEngine } from "@/engine/engine"
 import type { InteractionDelivery } from "@/interaction/delivery"
@@ -40,41 +41,44 @@ export async function processUserEvent(
     )
   }
 
-  const state =
-    await dependencies.stateStore.get(
-      userId,
+  return runSerial(dependencies.stateStore, userId, async () => {
+    const state =
+      await dependencies.stateStore.get(
+        userId,
+      )
+
+    if (state.userId !== userId) {
+      throw new Error(
+        "State store returned state for a different user",
+      )
+    }
+
+    const result =
+      await processEvent(
+        event,
+        state,
+        dependencies.engine,
+        dependencies.delivery,
+        dependencies.decisionLog,
+        dependencies.interactionHistory,
+        dependencies.waitQueue,
+        dependencies.now?.() ?? event.timestamp,
+      )
+
+    const nextState = state.recentEvents.some(previous => previous.id === event.id)
+      ? state
+      : appendRecentEvent(
+        state,
+        event,
+      )
+
+    await dependencies.stateStore.save(
+      nextState,
     )
 
-  if (state.userId !== userId) {
-    throw new Error(
-      "State store returned state for a different user",
-    )
-  }
-
-  const result =
-    await processEvent(
-      event,
-      state,
-      dependencies.engine,
-      dependencies.delivery,
-      dependencies.decisionLog,
-      dependencies.interactionHistory,
-      dependencies.waitQueue,
-      dependencies.now?.() ?? event.timestamp,
-    )
-
-  const nextState =
-    appendRecentEvent(
-      state,
-      event,
-    )
-
-  await dependencies.stateStore.save(
-    nextState,
-  )
-
-  return {
-    ...result,
-    state: nextState,
-  }
+    return {
+      ...result,
+      state: nextState,
+    }
+  })
 }

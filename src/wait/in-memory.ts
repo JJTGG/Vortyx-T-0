@@ -13,7 +13,8 @@ export class InMemoryWaitQueue implements WaitQueue {
     if (!Number.isFinite(parseTimestamp(entry.queuedAt))) {
       throw new Error("Wait queue requires a valid queued timestamp")
     }
-    this.entries.push(entry)
+    if (this.entries.some(previous => previous.event.id === entry.event.id)) return
+    this.entries.push(structuredClone(entry))
   }
 
   getDue(trigger: WaitQueueTrigger): WaitQueueEntry[] {
@@ -89,7 +90,7 @@ export class InMemoryWaitQueue implements WaitQueue {
             Object.keys(trigger.event.data).length > 0
           )
       }
-    })
+    }).map(entry => structuredClone(entry))
   }
 
   remove(eventId: string): void {
@@ -103,7 +104,7 @@ export class InMemoryWaitQueue implements WaitQueue {
   }
 
   getAll(): WaitQueueEntry[] {
-    return [...this.entries]
+    return structuredClone(this.entries)
   }
 
   clear(): void {

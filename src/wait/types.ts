@@ -5,6 +5,7 @@ export type WaitQueueEntry = {
   event: Event
   recommendation: Recommendation
   queuedAt: string
+  reconsiderations?: number
 }
 
 export type WaitQueueTrigger = {

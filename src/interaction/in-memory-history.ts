@@ -19,7 +19,7 @@ export class InMemoryInteractionHistory
       )
     }
 
-    return this.entries.slice(-limit).reverse()
+    return limit === 0 ? [] : this.entries.slice(-limit).reverse()
   }
 
   clear(): void {

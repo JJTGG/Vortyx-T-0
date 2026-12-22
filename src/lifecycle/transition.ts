@@ -20,6 +20,8 @@ export function transitionFromDecision(
 
     case "SILENCE":
       return "SILENCED"
+    default:
+      throw new Error("Unknown decision action")
   }
 }
 
@@ -47,6 +49,9 @@ export function transitionFromInitiated(
     )
   }
 
+  if (outcome !== "USER_RESPONDED" && outcome !== "IGNORED") {
+    throw new Error("Unknown interaction outcome")
+  }
   return outcome
 }
 
