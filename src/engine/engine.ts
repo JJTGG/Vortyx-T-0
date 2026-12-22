@@ -2,7 +2,7 @@ import type { Event } from "@/events/types"
 import type { Decision, Recommendation } from "@/engine/types"
 import { determineIntelligenceNeed } from "@/engine/intelligence-gate"
 import { reconsiderWait } from "@/engine/reconsider-wait"
-import { validateRecommendation } from "@/engine/validate-recommendation"
+import { snapshotRecommendation } from "@/engine/validate-recommendation"
 import { createWaitRecommendation } from "@/engine/wait"
 import { isWithinProactiveCooldown } from "@/engine/cooldown"
 import type { IntelligenceProvider } from "@/intelligence/provider"
@@ -12,6 +12,10 @@ import type { FeedbackQuery } from "@/feedback/query"
 import { getFeedbackContext } from "@/feedback/context"
 import type { InteractionHistory } from "@/interaction/history"
 import type { UserState } from "@/state/types"
+
+// Provisional local guard, not a service-level guarantee.
+const DEFAULT_PROVIDER_TIMEOUT_MS = 10_000
+type EngineOptions = { providerTimeoutMs?: number }
 
 const WAIT_RECONSIDER_DELAY_MS = 5 * 60 * 1000
 const WAIT_EXPIRY_DELAY_MS = 60 * 60 * 1000
@@ -69,11 +73,13 @@ export class ProactivityEngine {
   private readonly intelligenceProvider: IntelligenceProvider
   private readonly feedbackQuery?: FeedbackQuery
   private readonly interactionHistory?: InteractionHistory
+  private readonly providerTimeoutMs: number
 
   constructor(
     intelligenceProvider?: IntelligenceProvider,
     feedbackQuery?: FeedbackQuery,
     interactionHistory?: InteractionHistory,
+    options: EngineOptions = {},
   ) {
     this.intelligenceProvider =
       intelligenceProvider ??
@@ -81,6 +87,11 @@ export class ProactivityEngine {
 
     this.feedbackQuery = feedbackQuery
     this.interactionHistory = interactionHistory
+    const timeout = options.providerTimeoutMs ?? DEFAULT_PROVIDER_TIMEOUT_MS
+    if (!Number.isInteger(timeout) || timeout <= 0 || timeout > 2_147_483_647) {
+      throw new RangeError("Provider timeout must be a positive timer duration")
+    }
+    this.providerTimeoutMs = timeout
   }
 
   private buildEvaluationContext(
@@ -166,23 +177,39 @@ export class ProactivityEngine {
       decisionEventId,
     )
 
-    let recommendation: Recommendation
-
+    let raw: unknown
+    const controller = new AbortController()
+    const deadlineError = new Error("Intelligence provider timed out")
+    let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      recommendation = await this.intelligenceProvider.evaluate(
-        event,
-        state,
-        context,
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(deadlineError)
+          controller.abort()
+        }, this.providerTimeoutMs)
+      })
+      // Pass detached data so a provider cannot accidentally mutate engine state.
+      const input = structuredClone({ event, state, context })
+      const evaluation = Promise.resolve().then(() =>
+        this.intelligenceProvider.evaluate(
+          input.event, input.state, input.context, controller.signal,
+        ),
       )
-    } catch {
+      raw = await Promise.race([evaluation, timeout])
+    } catch (cause) {
       return createBoundedWait(
         event,
-        "Intelligence provider failed",
+        cause === deadlineError
+          ? "Intelligence provider timed out"
+          : "Intelligence provider failed",
         decisionEventId,
       )
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
     }
 
-    if (!validateRecommendation(recommendation)) {
+    const recommendation = snapshotRecommendation(raw)
+    if (!recommendation) {
       return {
         action: "SILENCE",
         reason: "Intelligence provider returned an invalid recommendation",

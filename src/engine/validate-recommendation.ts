@@ -4,7 +4,7 @@ import type {
 } from "@/engine/types"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null
+  return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -12,10 +12,12 @@ function isNonEmptyString(value: unknown): value is string {
 }
 
 function isStringArray(value: unknown): value is string[] {
-  return (
-    Array.isArray(value) &&
-    value.every((item) => typeof item === "string")
-  )
+  if (!Array.isArray(value)) return false
+  for (let index = 0; index < value.length; index += 1) {
+    if (!Object.prototype.hasOwnProperty.call(value, index) ||
+        typeof value[index] !== "string") return false
+  }
+  return true
 }
 
 function isValidReconsiderCondition(
@@ -100,4 +102,40 @@ export function validateRecommendation(
   }
 
   return true
+}
+
+/** Detach provider-owned output and retain only the supported data contract. */
+export function snapshotRecommendation(value: unknown): Recommendation | null {
+  try {
+    const snapshot: unknown = structuredClone(value)
+    if (!validateRecommendation(snapshot)) return null
+    const base = { reason: snapshot.reason, evidence: [...snapshot.evidence] }
+    switch (snapshot.action) {
+      case "SPEAK":
+        return { ...base, action: "SPEAK", message: snapshot.message }
+      case "SILENCE":
+        return { ...base, action: "SILENCE" }
+      case "WAIT": {
+        const condition = snapshot.reconsiderWhen
+        let reconsiderWhen: ReconsiderCondition
+        switch (condition.type) {
+          case "time":
+            reconsiderWhen = { type: "time", at: condition.at }
+            break
+          case "event":
+            reconsiderWhen = { type: "event", eventType: condition.eventType }
+            break
+          case "state_change":
+            reconsiderWhen = { type: "state_change", field: condition.field }
+            break
+          case "new_evidence":
+            reconsiderWhen = { type: "new_evidence", description: condition.description }
+            break
+        }
+        return { ...base, action: "WAIT", reconsiderWhen, expiresAt: snapshot.expiresAt }
+      }
+    }
+  } catch {
+    return null
+  }
 }

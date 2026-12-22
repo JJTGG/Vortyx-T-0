@@ -8,5 +8,6 @@ export interface IntelligenceProvider {
     event: Event,
     state: UserState,
     context: EvaluationContext,
+    signal?: AbortSignal,
   ): Promise<Recommendation>
 }
