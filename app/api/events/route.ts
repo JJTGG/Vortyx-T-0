@@ -48,7 +48,7 @@ export async function POST(
       await processUserEvent(
         body.userId,
         event,
-        runtime.dependencies,
+        runtime.dependenciesFor(body.userId),
       )
 
     return NextResponse.json(

@@ -34,7 +34,7 @@ export async function GET(
   try {
     const state =
       await getVortyxRuntime()
-        .dependencies.stateStore.get(
+        .stateStore.get(
           userId,
         )
 

@@ -81,8 +81,7 @@ export class FileUserStateStore
         const defaultState =
           createDefaultUserState(userId)
 
-        await this.save(defaultState)
-
+        // A read of missing state must not overwrite a concurrent first write.
         return structuredClone(
           defaultState,
         )

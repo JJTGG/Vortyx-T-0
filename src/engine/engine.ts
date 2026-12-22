@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util"
 import { parseTimestamp } from "@/time/timestamp"
 import type { Event } from "@/events/types"
 import type { Decision, Recommendation } from "@/engine/types"
@@ -25,7 +26,7 @@ function areEventDataEqual(
   left: Record<string, unknown>,
   right: Record<string, unknown>,
 ): boolean {
-  return JSON.stringify(left) === JSON.stringify(right)
+  return isDeepStrictEqual(left, right)
 }
 
 function createBoundedWait(

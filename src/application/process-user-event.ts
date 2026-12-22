@@ -1,3 +1,4 @@
+import { parseTimestamp } from "@/time/timestamp"
 import { runSerial } from "@/application/serial"
 import type { Event } from "@/events/types"
 import type { ProactivityEngine } from "@/engine/engine"
@@ -23,6 +24,7 @@ export type ProcessUserEventDependencies = {
   interactionHistory?: InteractionHistory
   waitQueue?: WaitQueue
   now?: () => string
+  scopeUserId?: string
 }
 
 export type ProcessUserEventResult =
@@ -41,6 +43,9 @@ export async function processUserEvent(
     )
   }
 
+  if (dependencies.scopeUserId !== undefined && dependencies.scopeUserId !== userId) {
+    throw Error("Runtime dependencies belong to a different user")
+  }
   return runSerial(dependencies.stateStore, userId, async () => {
     const state =
       await dependencies.stateStore.get(
@@ -53,6 +58,7 @@ export async function processUserEvent(
       )
     }
 
+    const now = dependencies.now?.() ?? event.timestamp
     const result =
       await processEvent(
         event,
@@ -62,8 +68,15 @@ export async function processUserEvent(
         dependencies.decisionLog,
         dependencies.interactionHistory,
         dependencies.waitQueue,
-        dependencies.now?.() ?? event.timestamp,
+        now,
       )
+
+    const eventTime = parseTimestamp(event.timestamp)
+    const nowTime = parseTimestamp(now)
+    // Rejected timestamps must not reserve IDs or evict valid history.
+    if (!Number.isFinite(eventTime) || !Number.isFinite(nowTime) || eventTime > nowTime) {
+      return { ...result, state }
+    }
 
     const nextState = state.recentEvents.some(previous => previous.id === event.id)
       ? state

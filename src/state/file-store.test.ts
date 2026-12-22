@@ -63,6 +63,13 @@ describe("FileUserStateStore", () => {
     })
   })
 
+  it("does not write default state during a read of missing state", async () => {
+    const directory = await createDirectory()
+    const store = new FileUserStateStore(directory)
+    await store.get("new-user")
+    await expect(readFile(path.join(directory, "new-user.json"), "utf8")).rejects.toMatchObject({ code: "ENOENT" })
+  })
+
   it("persists state across store instances", async () => {
     const directory =
       await createDirectory()
