@@ -1,3 +1,4 @@
+import { validateRecommendation } from "@/engine/validate-recommendation"
 import type {
   WaitQueue,
   WaitQueueEntry,
@@ -12,7 +13,9 @@ export class InMemoryWaitQueue implements WaitQueue {
   }
 
   getDue(trigger: WaitQueueTrigger): WaitQueueEntry[] {
-    const nowTime = Date.parse(trigger.now)
+    const nowTime = typeof trigger.now === "string"
+      ? Date.parse(trigger.now)
+      : NaN
 
     if (Number.isNaN(nowTime)) {
       throw new Error(
@@ -26,6 +29,11 @@ export class InMemoryWaitQueue implements WaitQueue {
       }
 
       const recommendation = entry.recommendation
+
+      // Invalid WAITs are due for terminal cleanup, not execution.
+      if (!validateRecommendation(recommendation)) {
+        return true
+      }
 
       const expiryTime = Date.parse(
         recommendation.expiresAt,

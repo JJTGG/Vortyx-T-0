@@ -1,5 +1,6 @@
 import type { Event } from "@/events/types"
 import type { Recommendation } from "@/engine/types"
+import { validateRecommendation } from "@/engine/validate-recommendation"
 import { shouldReconsider } from "@/engine/reconsider"
 
 export type WaitReconsideration =
@@ -28,8 +29,10 @@ export function reconsiderWait(
     }
   }
 
-  const nowTime = Date.parse(now)
-  const expiryTime = Date.parse(wait.expiresAt)
+  const nowTime = typeof now === "string" ? Date.parse(now) : NaN
+  const expiryTime = typeof wait.expiresAt === "string"
+    ? Date.parse(wait.expiresAt)
+    : NaN
 
   if (
     Number.isNaN(nowTime) ||
@@ -38,6 +41,13 @@ export function reconsiderWait(
     return {
       action: "EXPIRED",
       reason: "WAIT contains an invalid time boundary",
+    }
+  }
+
+  if (!validateRecommendation(wait)) {
+    return {
+      action: "EXPIRED",
+      reason: "WAIT contains an invalid recommendation",
     }
   }
 

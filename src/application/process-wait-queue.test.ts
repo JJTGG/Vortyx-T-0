@@ -472,4 +472,50 @@ describe("process wait queue", () => {
     expect(result).toEqual([])
     expect(delivery.getDelivered()).toEqual([])
   })
+
+  it.each([
+    { expiresAt: "not-a-date" },
+    { reconsiderWhen: { type: "time", at: "not-a-date" } },
+    { reconsiderWhen: { type: "time", at: "2026-09-22T05:00:00.000Z" } },
+    { reconsiderWhen: undefined },
+  ])("expires malformed WAIT without waking valid entries: %j", async (override) => {
+    let calls = 0
+    const engine = new ProactivityEngine({
+      async evaluate() {
+        calls += 1
+        return {
+          action: "SPEAK",
+          reason: "Must never be reached",
+          evidence: [],
+          message: "Unexpected interaction",
+        }
+      },
+    })
+    const queue = new InMemoryWaitQueue()
+    const delivery = new InMemoryInteractionDelivery()
+    const malformed = { ...wait, ...override } as Recommendation
+    enqueueWait(queue, malformed)
+    const validEntry = {
+      event: { ...event, id: "unrelated" },
+      recommendation: wait,
+      queuedAt: event.timestamp,
+    }
+    queue.enqueue(validEntry)
+
+    const results = await processWaitQueue(
+      "2026-09-22T04:01:00.000Z", state, engine, queue, delivery,
+    )
+
+    expect(results).toHaveLength(1)
+    expect(results[0]).toMatchObject({
+      eventId: event.id,
+      decision: { action: "SILENCE", source: "deterministic" },
+      interaction: null,
+      lifecycle: "SILENCED",
+    })
+    expect(calls).toBe(0)
+    expect(queue.getAll()).toEqual([validEntry])
+    expect(delivery.getDelivered()).toEqual([])
+  })
+
 })

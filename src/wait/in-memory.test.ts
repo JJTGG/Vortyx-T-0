@@ -132,4 +132,48 @@ describe("InMemoryWaitQueue", () => {
       "active-event",
     ])
   })
+
+  it.each([
+    { expiresAt: "not-a-date" },
+    { reconsiderWhen: { type: "time", at: "not-a-date" } },
+    { reconsiderWhen: { type: "time", at: "2026-01-01T11:00:00.000Z" } },
+    { reconsiderWhen: undefined },
+  ])("selects a malformed WAIT for safe cleanup: %j", (override) => {
+    const queue = new InMemoryWaitQueue()
+    const malformed = {
+      ...activeWait,
+      ...override,
+    } as Recommendation
+    const badEntry = {
+      event: { ...activeEvent, id: "malformed" },
+      recommendation: malformed,
+      queuedAt: activeEvent.timestamp,
+    }
+    const goodEntry = {
+      event: activeEvent,
+      recommendation: activeWait,
+      queuedAt: activeEvent.timestamp,
+    }
+    queue.enqueue(badEntry)
+    queue.enqueue(goodEntry)
+
+    expect(queue.getDue({ now: "2026-01-01T10:25:00.000Z" }))
+      .toEqual([badEntry])
+    expect(queue.getAll()).toEqual([badEntry, goodEntry])
+  })
+
+  it("rejects invalid current time without altering queued entries", () => {
+    const queue = new InMemoryWaitQueue()
+    const entry = {
+      event: activeEvent,
+      recommendation: activeWait,
+      queuedAt: activeEvent.timestamp,
+    }
+    queue.enqueue(entry)
+
+    expect(() => queue.getDue({ now: "not-a-date" }))
+      .toThrow("Wait queue requires a valid current timestamp")
+    expect(queue.getAll()).toEqual([entry])
+  })
+
 })
