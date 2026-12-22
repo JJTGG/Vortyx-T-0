@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - hardening/**
   pull_request:
 
 jobs:
@@ -24,3 +25,9 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+      - name: Type check
+        run: npx --no-install tsc --noEmit --incremental false
+
+      - name: Production build
+        run: npm run build
