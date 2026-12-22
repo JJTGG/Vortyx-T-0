@@ -1,3 +1,4 @@
+import { parseTimestamp } from "@/time/timestamp"
 import { validateRecommendation } from "@/engine/validate-recommendation"
 import type {
   WaitQueue,
@@ -9,12 +10,15 @@ export class InMemoryWaitQueue implements WaitQueue {
   private readonly entries: WaitQueueEntry[] = []
 
   enqueue(entry: WaitQueueEntry): void {
+    if (!Number.isFinite(parseTimestamp(entry.queuedAt))) {
+      throw new Error("Wait queue requires a valid queued timestamp")
+    }
     this.entries.push(entry)
   }
 
   getDue(trigger: WaitQueueTrigger): WaitQueueEntry[] {
     const nowTime = typeof trigger.now === "string"
-      ? Date.parse(trigger.now)
+      ? parseTimestamp(trigger.now)
       : NaN
 
     if (Number.isNaN(nowTime)) {
@@ -29,13 +33,15 @@ export class InMemoryWaitQueue implements WaitQueue {
       }
 
       const recommendation = entry.recommendation
+      const queuedTime = parseTimestamp(entry.queuedAt)
+      if (!Number.isFinite(queuedTime) || nowTime < queuedTime) return false
 
       // Invalid WAITs are due for terminal cleanup, not execution.
       if (!validateRecommendation(recommendation)) {
         return true
       }
 
-      const expiryTime = Date.parse(
+      const expiryTime = parseTimestamp(
         recommendation.expiresAt,
       )
 
@@ -46,9 +52,13 @@ export class InMemoryWaitQueue implements WaitQueue {
         return true
       }
 
+      if (recommendation.reconsiderWhen.type !== "time") {
+        const triggerTime = parseTimestamp(trigger.event?.timestamp)
+        if (!Number.isFinite(triggerTime) || triggerTime <= queuedTime || triggerTime > nowTime) return false
+      }
       switch (recommendation.reconsiderWhen.type) {
         case "time": {
-          const reconsiderTime = Date.parse(
+          const reconsiderTime = parseTimestamp(
             recommendation.reconsiderWhen.at,
           )
 

@@ -1,3 +1,4 @@
+import { parseTimestamp } from "@/time/timestamp"
 import type { Event } from "@/events/types"
 import type { Decision, Recommendation } from "@/engine/types"
 import { determineIntelligenceNeed } from "@/engine/intelligence-gate"
@@ -31,10 +32,11 @@ function createBoundedWait(
   event: Event,
   reason: string,
   decisionEventId = event.id,
+  now = event.timestamp,
 ): Decision {
-  const eventTime = Date.parse(event.timestamp)
+  const eventTime = parseTimestamp(now)
 
-  if (Number.isNaN(eventTime)) {
+  if (Number.isNaN(eventTime) || eventTime + WAIT_EXPIRY_DELAY_MS > 253402300799999) {
     return {
       action: "SILENCE",
       reason: "Cannot create bounded WAIT from an invalid event timestamp",
@@ -116,7 +118,15 @@ export class ProactivityEngine {
     state: UserState,
     checkDuplicates: boolean,
     decisionEventId = event.id,
+    now = event.timestamp,
   ): Promise<Decision> {
+    const eventTime = parseTimestamp(event.timestamp)
+    const nowTime = parseTimestamp(now)
+    if (!Number.isFinite(eventTime) || !Number.isFinite(nowTime) || eventTime > nowTime) {
+      return { action: "SILENCE", reason: !Number.isFinite(eventTime)
+        ? "Cannot create bounded WAIT from an invalid event timestamp"
+        : "Invalid evaluation time or future event", eventId: decisionEventId, source: "deterministic" }
+    }
     if (!state.preferences.proactiveEnabled) {
       return {
         action: "SILENCE",
@@ -150,8 +160,9 @@ export class ProactivityEngine {
     if (
       this.interactionHistory &&
       isWithinProactiveCooldown(
-        event.timestamp,
+        now,
         this.interactionHistory,
+        true,
       )
     ) {
       return {
@@ -203,13 +214,16 @@ export class ProactivityEngine {
           ? "Intelligence provider timed out"
           : "Intelligence provider failed",
         decisionEventId,
+        now,
       )
     } finally {
       if (timer !== undefined) clearTimeout(timer)
     }
 
     const recommendation = snapshotRecommendation(raw)
-    if (!recommendation) {
+    if (!recommendation || (recommendation.action === "WAIT" &&
+      (parseTimestamp(recommendation.expiresAt) <= nowTime ||
+        (recommendation.reconsiderWhen.type === "time" && parseTimestamp(recommendation.reconsiderWhen.at) <= nowTime)))) {
       return {
         action: "SILENCE",
         reason: "Intelligence provider returned an invalid recommendation",
@@ -230,8 +244,9 @@ export class ProactivityEngine {
   async evaluate(
     event: Event,
     state: UserState,
+    now = event.timestamp,
   ): Promise<Decision> {
-    return this.evaluateEvent(event, state, true)
+    return this.evaluateEvent(event, state, true, event.id, now)
   }
 
   async evaluateReconsideredWait(
@@ -271,6 +286,7 @@ export class ProactivityEngine {
           state,
           false,
           decisionEventId,
+          now,
         )
     }
   }

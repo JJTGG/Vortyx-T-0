@@ -1,3 +1,4 @@
+import { parseTimestamp } from "@/time/timestamp"
 import type {
   Recommendation,
   ReconsiderCondition,
@@ -31,7 +32,7 @@ function isValidReconsiderCondition(
     case "time":
       return (
         isNonEmptyString(value.at) &&
-        !Number.isNaN(Date.parse(value.at))
+        !Number.isNaN(parseTimestamp(value.at))
       )
 
     case "event":
@@ -84,16 +85,16 @@ export function validateRecommendation(
 
     if (
       typeof value.expiresAt !== "string" ||
-      Number.isNaN(Date.parse(value.expiresAt))
+      Number.isNaN(parseTimestamp(value.expiresAt))
     ) {
       return false
     }
 
     if (value.reconsiderWhen.type === "time") {
-      const reconsiderationTime = Date.parse(
+      const reconsiderationTime = parseTimestamp(
         value.reconsiderWhen.at,
       )
-      const expiryTime = Date.parse(value.expiresAt)
+      const expiryTime = parseTimestamp(value.expiresAt)
 
       if (expiryTime <= reconsiderationTime) {
         return false

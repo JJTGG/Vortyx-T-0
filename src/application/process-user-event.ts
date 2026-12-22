@@ -21,6 +21,7 @@ export type ProcessUserEventDependencies = {
   decisionLog?: DecisionLog
   interactionHistory?: InteractionHistory
   waitQueue?: WaitQueue
+  now?: () => string
 }
 
 export type ProcessUserEventResult =
@@ -59,6 +60,7 @@ export async function processUserEvent(
       dependencies.decisionLog,
       dependencies.interactionHistory,
       dependencies.waitQueue,
+      dependencies.now?.() ?? event.timestamp,
     )
 
   const nextState =

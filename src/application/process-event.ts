@@ -27,12 +27,13 @@ export async function processEvent(
   decisionLog?: DecisionLog,
   interactionHistory?: InteractionHistory,
   waitQueue?: WaitQueue,
+  now = event.timestamp,
 ): Promise<ProcessEventResult> {
   const observedState: EventLifecycleState = "OBSERVED"
 
   const evaluatingState = beginEvaluation(observedState)
 
-  const decision = await engine.evaluate(event, state)
+  const decision = await engine.evaluate(event, state, now)
 
   const lifecycle = transitionFromDecision(
     evaluatingState,
@@ -45,7 +46,7 @@ export async function processEvent(
     source: decision.source,
     reason: decision.reason,
     recommendation: decision.recommendation,
-    recordedAt: new Date().toISOString(),
+    recordedAt: now,
   })
 
   if (
@@ -55,7 +56,7 @@ export async function processEvent(
     waitQueue?.enqueue({
       event,
       recommendation: decision.recommendation,
-      queuedAt: new Date().toISOString(),
+      queuedAt: now,
     })
   }
 
@@ -67,7 +68,7 @@ export async function processEvent(
   if (interaction !== null) {
     interactionHistory?.record({
       ...interaction,
-      initiatedAt: event.timestamp,
+      initiatedAt: now,
     })
   }
 

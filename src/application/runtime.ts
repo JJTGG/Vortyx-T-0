@@ -25,6 +25,7 @@ function createRuntime(): VortyxRuntime {
 
   const dependencies: ProcessUserEventDependencies = {
     stateStore,
+    now: () => new Date().toISOString(),
     engine: new ProactivityEngine(
       undefined,
       undefined,

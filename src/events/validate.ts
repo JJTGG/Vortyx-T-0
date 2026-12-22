@@ -1,3 +1,4 @@
+import { parseTimestamp } from "@/time/timestamp"
 import type { Event } from "@/events/types"
 
 export function validateEvent(
@@ -40,7 +41,7 @@ export function validateEvent(
   if (
     typeof candidate.timestamp !== "string" ||
     Number.isNaN(
-      Date.parse(
+      parseTimestamp(
         candidate.timestamp,
       ),
     )

@@ -51,7 +51,7 @@ export async function reconsiderWait(
     source: decision.source,
     reason: decision.reason,
     recommendation: decision.recommendation,
-    recordedAt: new Date().toISOString(),
+    recordedAt: now,
   })
 
   const interaction = await executeInteraction(
@@ -62,7 +62,7 @@ export async function reconsiderWait(
   if (interaction !== null) {
     interactionHistory?.record({
       ...interaction,
-      initiatedAt: event.timestamp,
+      initiatedAt: now,
     })
   }
 

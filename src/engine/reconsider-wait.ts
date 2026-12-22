@@ -1,3 +1,4 @@
+import { parseTimestamp } from "@/time/timestamp"
 import type { Event } from "@/events/types"
 import type { Recommendation } from "@/engine/types"
 import { validateRecommendation } from "@/engine/validate-recommendation"
@@ -29,9 +30,9 @@ export function reconsiderWait(
     }
   }
 
-  const nowTime = typeof now === "string" ? Date.parse(now) : NaN
+  const nowTime = typeof now === "string" ? parseTimestamp(now) : NaN
   const expiryTime = typeof wait.expiresAt === "string"
-    ? Date.parse(wait.expiresAt)
+    ? parseTimestamp(wait.expiresAt)
     : NaN
 
   if (

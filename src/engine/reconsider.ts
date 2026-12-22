@@ -1,3 +1,4 @@
+import { parseTimestamp } from "@/time/timestamp"
 import type { Event } from "@/events/types"
 import type { ReconsiderCondition } from "@/engine/types"
 
@@ -6,11 +7,12 @@ export function shouldReconsider(
   event: Event,
   now: string,
 ): boolean {
+  const nowTime = parseTimestamp(now)
+  const eventTime = parseTimestamp(event.timestamp)
+  if (!Number.isFinite(nowTime) || !Number.isFinite(eventTime) || eventTime > nowTime) return false
   switch (condition.type) {
     case "time":
-      return !Number.isNaN(Date.parse(now)) &&
-        !Number.isNaN(Date.parse(condition.at)) &&
-        Date.parse(now) >= Date.parse(condition.at)
+      return nowTime >= parseTimestamp(condition.at)
 
     case "event":
       return event.type === condition.eventType

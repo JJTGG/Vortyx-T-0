@@ -1,3 +1,4 @@
+import { parseTimestamp } from "@/time/timestamp"
 import type { InteractionHistory } from "@/interaction/history"
 
 export const PROACTIVE_COOLDOWN_MS = 30 * 60 * 1000
@@ -5,11 +6,12 @@ export const PROACTIVE_COOLDOWN_MS = 30 * 60 * 1000
 export function isWithinProactiveCooldown(
   eventTimestamp: string,
   history: InteractionHistory,
+  failClosed = false,
 ): boolean {
-  const eventTime = Date.parse(eventTimestamp)
+  const eventTime = parseTimestamp(eventTimestamp)
 
   if (Number.isNaN(eventTime)) {
-    return false
+    return failClosed
   }
 
   const recentInteraction = history.getRecent(1)[0]
@@ -18,12 +20,12 @@ export function isWithinProactiveCooldown(
     return false
   }
 
-  const interactionTime = Date.parse(
+  const interactionTime = parseTimestamp(
     recentInteraction.initiatedAt,
   )
 
-  if (Number.isNaN(interactionTime)) {
-    return false
+  if (Number.isNaN(interactionTime) || interactionTime > eventTime) {
+    return failClosed
   }
 
   return (
