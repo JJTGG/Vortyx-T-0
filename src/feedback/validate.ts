@@ -7,7 +7,7 @@ const MAX_NODES = 512
 const MAX_BYTES = 16_384
 
 /** Validate and detach JSON data without invoking accessors or coercion hooks. */
-export function snapshotFeedback(value: unknown): FeedbackEntry {
+export function snapshotJson(value: unknown): unknown {
   let nodes = 0
   let bytes = 0
   const seen = new Set<object>()
@@ -43,7 +43,11 @@ export function snapshotFeedback(value: unknown): FeedbackEntry {
     return array ? entries.map(([, item]) => item) : Object.fromEntries(entries)
   }
 
-  const entry = copy(value, 0) as Partial<FeedbackEntry> | null
+  return copy(value, 0)
+}
+
+export function snapshotFeedback(value: unknown): FeedbackEntry {
+  const entry = snapshotJson(value) as Partial<FeedbackEntry> | null
   if (!entry || typeof entry !== "object" || typeof entry.eventId !== "string" || !entry.eventId.trim() ||
       typeof entry.recordedAt !== "string" || !Number.isFinite(parseTimestamp(entry.recordedAt)) || !entry.data || typeof entry.data !== "object" || Array.isArray(entry.data)) {
     throw Error("Invalid feedback entry")

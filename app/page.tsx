@@ -2,7 +2,6 @@
 
 import {
   FormEvent,
-  useEffect,
   useState,
 } from "react"
 
@@ -41,7 +40,6 @@ type RuntimeResponse = {
   }
 }
 
-const userId = "jayjay"
 
 const initialEventData = JSON.stringify(
   {
@@ -65,6 +63,8 @@ function actionLabel(
 }
 
 export default function Home() {
+  const [token, setToken] = useState("")
+  const [inbox, setInbox] = useState<Array<{ eventId: string; message: string; initiatedAt: string }>>([])
   const [eventType, setEventType] =
     useState("user_signal")
 
@@ -95,12 +95,11 @@ export default function Home() {
 
   async function loadState() {
     setStateLoading(true)
+    setError(null)
 
     try {
       const response = await fetch(
-        `/api/state?userId=${encodeURIComponent(
-          userId,
-        )}`,
+        "/api/state", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" },
       )
 
       const body = await response.json()
@@ -113,6 +112,7 @@ export default function Home() {
       }
 
       setSavedState(body.state)
+      setInbox(body.inbox ?? [])
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -123,10 +123,6 @@ export default function Home() {
       setStateLoading(false)
     }
   }
-
-  useEffect(() => {
-    void loadState()
-  }, [])
 
   async function submitEvent(
     event: FormEvent<HTMLFormElement>,
@@ -161,11 +157,11 @@ export default function Home() {
         {
           method: "POST",
           headers: {
+            Authorization: `Bearer ${token}`,
             "Content-Type":
               "application/json",
           },
           body: JSON.stringify({
-            userId,
             event: {
               id: crypto.randomUUID(),
               type: eventType,
@@ -254,6 +250,10 @@ export default function Home() {
             onSubmit={submitEvent}
           >
             <label>
+              API access token
+              <input type="password" autoComplete="off" disabled={loading || stateLoading} value={token} onChange={(event) => { setToken(event.target.value); setResult(null); setSavedState(null); setInbox([]); setError(null) }} />
+            </label>
+            <label>
               Event type
               <input
                 value={eventType}
@@ -294,7 +294,7 @@ export default function Home() {
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || stateLoading || !token}
             >
               {loading
                 ? "Processing..."
@@ -395,7 +395,7 @@ export default function Home() {
             onClick={() => {
               void loadState()
             }}
-            disabled={stateLoading}
+            disabled={stateLoading || loading || !token}
           >
             {stateLoading
               ? "Loading..."
@@ -467,6 +467,15 @@ export default function Home() {
                 ))}
             </div>
           </>
+        )}
+      </section>
+      <section className="panel statePanel">
+        <div className="panelHeader"><h2>Durable interaction inbox</h2></div>
+        {inbox.length === 0 ? <div className="empty">Refresh state to view committed interactions.</div> : (
+          <div className="events">{inbox.slice().reverse().map(item => <article className="eventRow" key={item.eventId}>
+            <div><strong>{item.message}</strong><span>{item.eventId}</span></div>
+            <time>{new Date(item.initiatedAt).toLocaleString()}</time>
+          </article>)}</div>
         )}
       </section>
     </main>

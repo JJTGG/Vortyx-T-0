@@ -9,14 +9,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isNonEmptyString(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0
+  return typeof value === "string" && value.trim().length > 0 && value.length <= 8192
 }
 
 function isStringArray(value: unknown): value is string[] {
-  if (!Array.isArray(value)) return false
+  if (!Array.isArray(value) || value.length > 64) return false
   for (let index = 0; index < value.length; index += 1) {
     if (!Object.prototype.hasOwnProperty.call(value, index) ||
-        typeof value[index] !== "string") return false
+        typeof value[index] !== "string" || value[index].length > 2048) return false
   }
   return true
 }

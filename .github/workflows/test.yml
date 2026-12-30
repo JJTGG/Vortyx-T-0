@@ -18,7 +18,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Install dependencies
         run: npm ci
@@ -29,5 +29,11 @@ jobs:
       - name: Type check
         run: npx --no-install tsc --noEmit --incremental false
 
+      - name: Lint
+        run: npm run lint
+
       - name: Production build
         run: npm run build
+
+      - name: Runtime restart smoke test
+        run: node scripts/smoke-runtime.mjs

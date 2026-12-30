@@ -229,6 +229,7 @@ export class ProactivityEngine {
     const recommendation = snapshotRecommendation(raw)
     if (!recommendation || (recommendation.action === "WAIT" &&
       (parseTimestamp(recommendation.expiresAt) <= nowTime ||
+        parseTimestamp(recommendation.expiresAt) - nowTime > 86_400_000 ||
         (recommendation.reconsiderWhen.type === "time" && parseTimestamp(recommendation.reconsiderWhen.at) <= nowTime)))) {
       return {
         action: "SILENCE",

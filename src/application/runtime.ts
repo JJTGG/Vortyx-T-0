@@ -56,7 +56,6 @@ export function createVortyxRuntime(
 }
 
 declare global {
-  // eslint-disable-next-line no-var
   var __vortyxRuntime: VortyxRuntime | undefined
 }
 

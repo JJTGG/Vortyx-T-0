@@ -1,61 +1,21 @@
-import {
-  NextResponse,
-} from "next/server"
-import {
-  getVortyxRuntime,
-} from "@/application/runtime"
+import { durableRuntime } from "@/durable/runtime"
+import { authenticate, requireScope, readBody, response, errorResponse } from "@/api/security"
+import { ServiceError } from "@/durable/service"
 
-export async function GET(
-  request: Request,
-): Promise<Response> {
-  const url =
-    new URL(request.url)
-
-  const userId =
-    url.searchParams.get(
-      "userId",
-    )
-
-  if (
-    userId === null ||
-    userId.trim().length === 0
-  ) {
-    return NextResponse.json(
-      {
-        error:
-          "userId must be a non-empty string",
-      },
-      {
-        status: 400,
-      },
-    )
-  }
-
+export const runtime = "nodejs"
+export async function GET(request: Request): Promise<Response> {
   try {
-    const state =
-      await getVortyxRuntime()
-        .stateStore.get(
-          userId,
-        )
-
-    return NextResponse.json(
-      {
-        state,
-      },
-    )
-  } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Unable to load user state"
-
-    return NextResponse.json(
-      {
-        error: message,
-      },
-      {
-        status: 500,
-      },
-    )
-  }
+    const user = authenticate(request)
+    requireScope(user, new URL(request.url).searchParams.get("userId"))
+    return response(await durableRuntime().view(user))
+  } catch (error) { return errorResponse(error) }
+}
+export async function PATCH(request: Request): Promise<Response> {
+  try {
+    const user = authenticate(request)
+    const body = await readBody(request)
+    requireScope(user, body.userId)
+    if (typeof body.proactiveEnabled !== "boolean") throw new ServiceError(400, "Invalid preference")
+    return response({ state: await durableRuntime().preferences(user, body.proactiveEnabled) })
+  } catch (error) { return errorResponse(error) }
 }
