@@ -184,7 +184,7 @@ export default function Home() {
       <header className="header">
         <div>
           <p className="eyebrow">
-            VORTYX / T-1
+            VORTYX / T-2
           </p>
 
           <h1>Control Room</h1>
