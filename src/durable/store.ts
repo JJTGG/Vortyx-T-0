@@ -12,7 +12,9 @@ import { parseTimestamp } from "@/time/timestamp"
 
 import type { ObservationProvenance } from "@/observations/types"
 
-export type Receipt = { event: Event; result: ProcessEventResult; provenance?: ObservationProvenance }
+import type { ObservationHistory } from "@/observations/lifecycle"
+
+export type Receipt = { event: Event; result: ProcessEventResult; provenance?: ObservationProvenance; observationHistory?: ObservationHistory }
 export type Snapshot = {
   version: 1
   state: UserState

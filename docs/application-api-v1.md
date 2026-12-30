@@ -19,7 +19,7 @@ An incompatible change to the v1 wire contract requires a new major path. Additi
 | GET /api/v1/state | Optional userId query | state, inbox |
 | PATCH /api/v1/state | JSON proactiveEnabled boolean, optional userId | state |
 | POST /api/v1/feedback | JSON eventId, outcome, data object, optional userId | feedback |
-| GET /api/v1/inspect | Optional userId; optional collection, limit, offset, revision, eventId | summary, optional page |
+| GET /api/v1/inspect | Optional userId; optional collection, limit, offset, revision, eventId; sourceId and observationId for observations | summary, optional page |
 
 For the source-only endpoint and reserved event namespaces, see [event source contract](event-sources-v1.md).
 
@@ -43,7 +43,7 @@ Feedback outcome is USER_RESPONDED or IGNORED; only committed local interactions
 
 ### Inspection
 
-Summary fields: revision, userId, preferences, counts (recentEvents, waits, receipts, decisions, inbox, feedback), nextDueAt (timestamp or null). Revision zero means no durable snapshot yet. Collections: decisions, waits, receipts, inbox, feedback. Use exact eventId filter if desired, limit 1–50 (default 20), offset (default 0), with the returned revision for every later page. Page fields: revision, collection, offset, total, items, nextOffset (number or null). Records are newest-first by retained insertion order. On 409 restart pagination. Items array has a 512 KiB budget; an oversized single record returns 507. Inspection listings exclude raw event payloads and provider evaluation context; the credential owner can see recommendation and feedback content.
+Summary fields: revision, userId, preferences, counts (recentEvents, waits, receipts, decisions, inbox, feedback, observations), nextDueAt (timestamp or null). Revision zero means no durable snapshot yet. Collections: decisions, waits, receipts, inbox, feedback, observations. The observations collection supports exact sourceId and observationId filters (the latter requires sourceId); see [observation lifecycle](observation-lifecycle-v1.md). Use exact eventId filter if desired, limit 1–50 (default 20), offset (default 0), with the returned revision for every later page. Page fields: revision, collection, offset, total, items, nextOffset (number or null). Records are newest-first by retained insertion order. On 409 restart pagination. Items array has a 512 KiB budget; an oversized single record returns 507. Inspection listings exclude raw event payloads and provider evaluation context; the credential owner can see recommendation and feedback content.
 
 ## Application errors
 

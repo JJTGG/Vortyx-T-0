@@ -61,11 +61,11 @@ Provisional capacity limits: 64 KiB HTTP body; bounded JSON depth/nodes/string c
 
 ## T-1 runtime inspection (development branch)
 
-`GET /api/v1/inspect` returns the authenticated user's committed revision, preferences, counts and next due time. Add `collection=decisions|waits|receipts|inbox|feedback`, `limit=1..50`, optional exact `eventId`, and offset for pagination. Subsequent pages must include the returned revision; if the user snapshot changed, the API returns 409 and the client restarts at offset zero. The item payload is capped at 512 KiB per page; raw event data and provider context are not included in listings. Counts are retained committed records, not lifetime metrics. The Control Room provides manual read-only inspection.
+`GET /api/v1/inspect` returns the authenticated user's committed revision, preferences, counts and next due time. Add `collection=decisions|waits|receipts|inbox|feedback|observations`, `limit=1..50`, optional exact `eventId`, and offset for pagination. Subsequent pages must include the returned revision; if the user snapshot changed, the API returns 409 and the client restarts at offset zero. The item payload is capped at 512 KiB per page; raw event data and provider context are not included in listings. Counts are retained committed records, not lifetime metrics. The Control Room provides manual read-only inspection.
 
 ## T-2 authenticated event sources (development branch)
 
-The optional source-only `POST /api/v1/observations` boundary normalizes source-local identities, commits provenance and acknowledges ingestion without exposing user state. See [event source contract](docs/event-sources-v1.md). The [local JSON Lines ingestion adapter](docs/local-jsonl-ingestion.md) lets operators submit completed observation files through this same scoped API. No live third-party integration is installed.
+The optional source-only `POST /api/v1/observations` boundary normalizes source-local identities, commits provenance and acknowledges ingestion without exposing user state. See [event source contract](docs/event-sources-v1.md). The [local JSON Lines ingestion adapter](docs/local-jsonl-ingestion.md) lets operators submit completed observation files through this same scoped API. The [observation lifecycle inspector](docs/observation-lifecycle-v1.md) traces committed observations through WAIT, decision resolution, interaction and feedback without exposing their raw payload. No live third-party integration is installed.
 
 ## Verification
 

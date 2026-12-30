@@ -20,12 +20,14 @@ type Page = {
   items: Array<Record<string, unknown>>
 }
 const labels: Record<Collection, string> = {
-  decisions: "Decisions", waits: "Pending WAITs", receipts: "Event receipts", inbox: "Interaction history", feedback: "Feedback",
+  decisions: "Decisions", waits: "Pending WAITs", receipts: "Event receipts", inbox: "Interaction history", feedback: "Feedback", observations: "Observation lifecycle",
 }
 
 export function Inspector({ token }: { token: string }) {
   const [collection, setCollection] = useState<Collection>("decisions")
   const [eventId, setEventId] = useState("")
+  const [sourceId, setSourceId] = useState("")
+  const [observationId, setObservationId] = useState("")
   const [summary, setSummary] = useState<Summary | null>(null)
   const [page, setPage] = useState<Page | null>(null)
   const [previous, setPrevious] = useState<number[]>([])
@@ -44,6 +46,10 @@ export function Inspector({ token }: { token: string }) {
     setError("")
     const query = new URLSearchParams({ collection, limit: "10", offset: String(offset) })
     if (eventId !== "") query.set("eventId", eventId)
+    if (collection === "observations") {
+      if (sourceId !== "") query.set("sourceId", sourceId)
+      if (observationId !== "") query.set("observationId", observationId)
+    }
     if (revision !== undefined) query.set("revision", String(revision))
     try {
       const response = await fetch(API_V1.inspect + "?" + query, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" })
@@ -62,11 +68,15 @@ export function Inspector({ token }: { token: string }) {
 
   return <section className="panel statePanel inspector">
     <div className="panelHeader"><div><h2>Runtime inspector</h2><p className="inspectorHint">Inspect committed records for your credential.</p></div></div>
-    <form className="inspectorControls" onSubmit={event => { event.preventDefault(); void load() }}>
-      <label>Collection<select value={collection} disabled={busy} onChange={event => { setCollection(event.target.value as Collection); resetPage() }}>
+    <form className={collection === "observations" ? "inspectorControls observationControls" : "inspectorControls"} onSubmit={event => { event.preventDefault(); void load() }}>
+      <label>Collection<select value={collection} disabled={busy} onChange={event => { setCollection(event.target.value as Collection); setSourceId(""); setObservationId(""); resetPage() }}>
         {Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select></label>
       <label>Event ID (optional)<input maxLength={256} value={eventId} disabled={busy} onChange={event => { setEventId(event.target.value); resetPage() }} placeholder="Filter by exact event ID" /></label>
+      {collection === "observations" && <>
+        <label>Source ID (optional)<input maxLength={64} value={sourceId} required={observationId !== ""} disabled={busy} onChange={event => { setSourceId(event.target.value); resetPage() }} placeholder="Filter by source" /></label>
+        <label>Observation ID (requires source ID)<input maxLength={128} value={observationId} disabled={busy} onChange={event => { setObservationId(event.target.value); resetPage() }} placeholder="Filter by source-local ID" /></label>
+      </>}
       <button type="submit" className="secondaryButton" disabled={!token.trim() || busy}>{busy ? "Loading…" : "Load / refresh"}</button>
     </form>
     {error && <p className="error" role="alert">{error}</p>}
@@ -77,6 +87,7 @@ export function Inspector({ token }: { token: string }) {
       <div><span>Event receipts</span><strong>{summary.counts.receipts}</strong></div>
       <div><span>Retained decisions</span><strong>{summary.counts.decisions}</strong></div>
       <div><span>Feedback</span><strong>{summary.counts.feedback}</strong></div>
+      <div><span>Observations</span><strong>{summary.counts.observations ?? "—"}</strong></div>
     </div>}
     {!page && !error && <div className="empty">Load a collection to inspect the current committed revision.</div>}
     {page && <div className="inspectorRecords">
@@ -91,7 +102,7 @@ export function Inspector({ token }: { token: string }) {
       </div>
       {page.items.length === 0 ? <p className="inspectorHint">No matching records.</p> : page.items.map((record, index) =>
         <details key={page.revision + ":" + (page.offset + index)} className="inspectorRecord">
-          <summary><strong>{String(record.eventId)}</strong><span>{String(record.action ?? record.lifecycle ?? record.recordedAt ?? record.initiatedAt ?? record.queuedAt ?? "")}</span></summary>
+          <summary><strong>{String(record.eventId)}</strong><span>{String(record.currentLifecycle ?? record.action ?? record.lifecycle ?? record.recordedAt ?? record.initiatedAt ?? record.queuedAt ?? "")}</span></summary>
           <pre>{JSON.stringify(record, null, 2)}</pre>
         </details>
       )}

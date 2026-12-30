@@ -15,7 +15,8 @@ import { createDefaultUserState } from "@/state/default"
 import { parseTimestamp } from "@/time/timestamp"
 import { snapshotFeedback, snapshotJson } from "@/feedback/validate"
 import { validateEvent } from "@/events/validate"
-import { normalizeObservation, reservedObservationNamespace } from "@/observations/normalize"
+import { initialHistory, recordObservationEvaluations } from "@/observations/lifecycle"
+import { OBSERVATION_ID_PATTERN, SOURCE_ID_PATTERN, normalizeObservation, reservedObservationNamespace } from "@/observations/normalize"
 import type { ObservationProvenance, SourceIdentity } from "@/observations/types"
 import type { Event } from "@/events/types"
 import type { UserStateStore } from "@/state/store"
@@ -154,7 +155,9 @@ export class DurableService {
         query.offset < 0 || query.offset > MAX_RECEIPTS ||
         (query.revision !== undefined && (!Number.isSafeInteger(query.revision) || query.revision < 0)) ||
         (query.offset > 0 && query.revision === undefined) ||
-        (query.eventId !== undefined && (!query.eventId || query.eventId.length > 256))) {
+        (query.eventId !== undefined && (!query.eventId || query.eventId.length > 256)) ||
+        (query.sourceId !== undefined && (query.collection !== "observations" || !SOURCE_ID_PATTERN.test(query.sourceId))) ||
+        (query.observationId !== undefined && (query.collection !== "observations" || query.sourceId === undefined || !OBSERVATION_ID_PATTERN.test(query.observationId)))) {
       throw new ServiceError(400, "Invalid inspection query")
     }
     if (query.revision !== undefined && query.revision !== revision.revision) {
@@ -204,12 +207,13 @@ export class DurableService {
       if (!snapshot.state.recentEvents.some(e => e.id === event.id)) snapshot.state = appendRecentEvent(snapshot.state, event)
       if (result.decision.reason !== "Duplicate event detected") {
         // Only previously queued WAITs can match this observation; queue enforces strict trigger time.
-        await processWaitQueue(now, snapshot.state, work.engine, work.queue, work.delivery, work.log, work.history, event)
+        const reconsidered = await processWaitQueue(now, snapshot.state, work.engine, work.queue, work.delivery, work.log, work.history, event)
+        recordObservationEvaluations(snapshot, reconsidered, now, "submission")
       }
       this.assertDeliveryWindow(snapshot, work.delivery.getDelivered(), now)
       work.save()
       if (snapshot.waits.length > 32) throw new ServiceError(507, "WAIT queue capacity reached")
-      snapshot.receipts.push({ event, result, ...(provenance ? { provenance } : {}) })
+      snapshot.receipts.push({ event, result, ...(provenance ? { provenance, observationHistory: initialHistory(result.decision, now) } : {}) })
       assertAdmission(snapshot)
       return { changed: true, result: { ...result, state: snapshot.state, replayed: false } }
     })
@@ -219,6 +223,7 @@ export class DurableService {
     return this.mutate(userId, async snapshot => {
       const work = working(snapshot, this.provider)
       const results = await processWaitQueue(now, snapshot.state, work.engine, work.queue, work.delivery, work.log, work.history, undefined, 1)
+      recordObservationEvaluations(snapshot, results, now, "scheduler")
       this.assertDeliveryWindow(snapshot, work.delivery.getDelivered(), now)
       work.save()
       return { changed: results.length > 0, result: results.length }
