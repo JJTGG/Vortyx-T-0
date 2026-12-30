@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util"
 import { DurableStore, emptySnapshot, MAX_RECEIPTS, type Snapshot } from "@/durable/store"
+import { COLLECTIONS, inspectPage, summary, type InspectionQuery } from "@/durable/inspection"
 import { runSerial } from "@/application/serial"
 import { ProactivityEngine } from "@/engine/engine"
 import { processEvent } from "@/application/process-event"
@@ -98,6 +99,25 @@ export class DurableService {
     const { snapshot } = await this.read(userId)
     return { state: snapshot.state, inbox: snapshot.interactions }
   }
+  async inspect(userId: string, query?: InspectionQuery) {
+    const revision = await this.read(userId)
+    if (!query) return { summary: summary(revision) }
+    if (!COLLECTIONS.includes(query.collection) || !Number.isSafeInteger(query.limit) ||
+        query.limit < 1 || query.limit > 50 || !Number.isSafeInteger(query.offset) ||
+        query.offset < 0 || query.offset > MAX_RECEIPTS ||
+        (query.revision !== undefined && (!Number.isSafeInteger(query.revision) || query.revision < 0)) ||
+        (query.offset > 0 && query.revision === undefined) ||
+        (query.eventId !== undefined && (!query.eventId || query.eventId.length > 256))) {
+      throw new ServiceError(400, "Invalid inspection query")
+    }
+    if (query.revision !== undefined && query.revision !== revision.revision) {
+      throw new ServiceError(409, "Inspection changed; restart from the first page")
+    }
+    const page = inspectPage(revision, query)
+    if (!page.items.length && query.offset < page.total) throw new ServiceError(507, "Inspection record exceeds page capacity")
+    return { summary: summary(revision), page }
+  }
+
   async state(userId: string) { return (await this.view(userId)).state }
   async inbox(userId: string): Promise<InteractionHistoryEntry[]> { return (await this.read(userId)).snapshot.interactions }
 

@@ -393,3 +393,17 @@ form button,
     margin-right: 18px;
   }
 }
+.inspector { margin-top: 18px; }
+.inspectorHint { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+.inspectorControls { display: grid; grid-template-columns: 1fr 2fr auto; gap: 16px; align-items: end; padding: 24px; }
+.inspectorControls label { display: grid; gap: 8px; color: var(--muted); font-size: 13px; }
+.inspectorControls input, .inspectorControls select { width: 100%; min-width: 0; padding: 11px; border-radius: 8px; border: 1px solid var(--border); color: var(--text); background: var(--surface-raised); font: inherit; }
+.inspectorRecords { display: grid; gap: 10px; padding: 0 24px; }
+.inspectorPagination { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 13px; }
+.inspectorPagination > div { display: flex; gap: 8px; }
+.inspectorRecord { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 12px; min-width: 0; }
+.inspectorRecord summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; min-width: 0; }
+.inspectorRecord summary strong { overflow-wrap: anywhere; font-size: 14px; }
+.inspectorRecord summary span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.inspectorRecord pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; border-top: 1px solid var(--border); padding: 12px 0 0; font-size: 12px; }
+@media (max-width: 680px) { .inspectorControls { grid-template-columns: 1fr; } }

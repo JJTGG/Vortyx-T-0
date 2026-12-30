@@ -80,7 +80,13 @@ try {
   const state = await api("/api/state")
   assert.equal(state.headers.get("cache-control"), "no-store")
   assert.equal((await state.json()).state.recentEvents.at(-1).id, "receipt")
-  console.log("Runtime smoke passed: startup scheduler, authorization, committed receipt across server restart")
+  const inspected = await api("/api/inspect?collection=receipts&limit=1")
+  assert.equal(inspected.status, 200)
+  const inspection = await inspected.json()
+  assert.equal(inspection.page.items[0].eventId, "receipt")
+  assert.equal(inspection.summary.counts.waits, 0)
+  assert.equal((await api("/api/inspect?userId=other")).status, 403)
+  console.log("Runtime smoke passed: authenticated inspection, startup scheduler, authorization, committed receipt across server restart")
 } catch (error) {
   console.error(logs)
   throw error

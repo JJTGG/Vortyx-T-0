@@ -4,6 +4,7 @@ import {
   FormEvent,
   useState,
 } from "react"
+import { Inspector } from "./inspector"
 
 type DecisionAction =
   | "SPEAK"
@@ -64,6 +65,7 @@ function actionLabel(
 
 export default function Home() {
   const [token, setToken] = useState("")
+  const [credentialRevision, setCredentialRevision] = useState(0)
   const [inbox, setInbox] = useState<Array<{ eventId: string; message: string; initiatedAt: string }>>([])
   const [eventType, setEventType] =
     useState("user_signal")
@@ -251,7 +253,7 @@ export default function Home() {
           >
             <label>
               API access token
-              <input type="password" autoComplete="off" disabled={loading || stateLoading} value={token} onChange={(event) => { setToken(event.target.value); setResult(null); setSavedState(null); setInbox([]); setError(null) }} />
+              <input type="password" autoComplete="off" disabled={loading || stateLoading} value={token} onChange={(event) => { setToken(event.target.value); setCredentialRevision(value => value + 1); setResult(null); setSavedState(null); setInbox([]); setError(null) }} />
             </label>
             <label>
               Event type
@@ -478,6 +480,7 @@ export default function Home() {
           </article>)}</div>
         )}
       </section>
+      <Inspector key={credentialRevision} token={token} />
     </main>
   )
 }
