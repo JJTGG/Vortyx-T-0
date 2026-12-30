@@ -15,6 +15,8 @@ import { createDefaultUserState } from "@/state/default"
 import { parseTimestamp } from "@/time/timestamp"
 import { snapshotFeedback, snapshotJson } from "@/feedback/validate"
 import { validateEvent } from "@/events/validate"
+import { normalizeObservation, reservedObservationNamespace } from "@/observations/normalize"
+import type { ObservationProvenance, SourceIdentity } from "@/observations/types"
 import type { Event } from "@/events/types"
 import type { UserStateStore } from "@/state/store"
 import type { IntelligenceProvider } from "@/intelligence/provider"
@@ -167,6 +169,20 @@ export class DurableService {
   async inbox(userId: string): Promise<InteractionHistoryEntry[]> { return (await this.read(userId)).snapshot.interactions }
 
   async submit(userId: string, input: Event) {
+    return this.accept(userId, input)
+  }
+
+  async submitObservation(source: SourceIdentity, input: unknown) {
+    let normalized: ReturnType<typeof normalizeObservation>
+    try { normalized = normalizeObservation(source, input) }
+    catch { throw new ServiceError(400, "Invalid observation") }
+    if (!source.allowedTypes.includes(normalized.event.type)) throw new ServiceError(403, "Observation type not permitted")
+    const result = await this.accept(source.userId, normalized.event, normalized.provenance)
+    // Source credentials acknowledge ingestion only, never read private user state or decision context.
+    return { eventId: normalized.event.id, sourceId: source.sourceId, observationId: normalized.provenance.observationId, replayed: result.replayed }
+  }
+
+  private async accept(userId: string, input: Event, provenance?: ObservationProvenance) {
     let event: Event
     try {
       event = validateEvent(snapshotJson(input))
@@ -175,9 +191,10 @@ export class DurableService {
     return this.mutate(userId, async snapshot => {
       const prior = snapshot.receipts.find(r => r.event.id === event.id)
       if (prior) {
-        if (!isDeepStrictEqual(prior.event, event)) throw new ServiceError(409, "Event ID already used")
+        if (!isDeepStrictEqual(prior.event, event) || !isDeepStrictEqual(prior.provenance, provenance)) throw new ServiceError(409, "Event ID already used")
         return { changed: false, result: { ...prior.result, state: snapshot.state, replayed: true } }
       }
+      if (!provenance && reservedObservationNamespace(event)) throw new ServiceError(400, "Reserved observation namespace")
       const now = this.clock()
       if (parseTimestamp(event.timestamp) > parseTimestamp(now)) throw new ServiceError(400, "Future event timestamp")
       if (snapshot.receipts.length >= MAX_RECEIPTS) throw new ServiceError(507, "Event ledger capacity reached")
@@ -192,7 +209,7 @@ export class DurableService {
       this.assertDeliveryWindow(snapshot, work.delivery.getDelivered(), now)
       work.save()
       if (snapshot.waits.length > 32) throw new ServiceError(507, "WAIT queue capacity reached")
-      snapshot.receipts.push({ event, result })
+      snapshot.receipts.push({ event, result, ...(provenance ? { provenance } : {}) })
       assertAdmission(snapshot)
       return { changed: true, result: { ...result, state: snapshot.state, replayed: false } }
     })

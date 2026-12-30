@@ -1,12 +1,12 @@
 # Vortyx application API v1
 
-Status: T-1 development contract. This is a local application boundary, not a published internet service or external delivery API.
+Status: T-2 development contract. This is a local application boundary, not a published internet service or external delivery API.
 
 ## Transport and compatibility
 
 Use /api/v1 as the base path. Existing /api/events, /api/state, /api/feedback and /api/inspect remain compatibility aliases to the same handlers and storage. Successful and application-error responses carry X-Vortyx-API-Version: 1 and Cache-Control: no-store. Existing success envelopes and the error message field are preserved; errors add a stable code. Framework-generated responses (e.g. unsupported routes or methods) are outside these application envelopes.
 
-All operations require Authorization: Bearer TOKEN. The credential determines the user; optional userId claims must match. Credentials are configured locally, not issued by this API. Use application/json for mutation requests (parameters such as charset are accepted). Body limit: 64 KiB. Do not send credentials in URLs. Use HTTPS outside localhost.
+All operations require Authorization: Bearer TOKEN. Except the dedicated observation route, credentials authenticate the user; optional userId claims must match. Credentials are configured locally, not issued by this API. Use application/json for mutation requests (parameters such as charset are accepted). Body limit: 64 KiB. Do not send credentials in URLs. Use HTTPS outside localhost.
 
 An incompatible change to the v1 wire contract requires a new major path. Additive response fields may be introduced; clients must ignore unfamiliar fields. Business decisions and human-readable messages are not fixed strings unless specifically defined as enum values. No legacy removal date is set.
 
@@ -14,11 +14,14 @@ An incompatible change to the v1 wire contract requires a new major path. Additi
 
 | Method and path | Input | Successful response (200) |
 | --- | --- | --- |
+| POST /api/v1/observations | Source credential; JSON observation envelope | eventId, sourceId, observationId, replayed |
 | POST /api/v1/events | JSON event envelope | eventId, decision, interaction, lifecycle, state, replayed |
 | GET /api/v1/state | Optional userId query | state, inbox |
 | PATCH /api/v1/state | JSON proactiveEnabled boolean, optional userId | state |
 | POST /api/v1/feedback | JSON eventId, outcome, data object, optional userId | feedback |
 | GET /api/v1/inspect | Optional userId; optional collection, limit, offset, revision, eventId | summary, optional page |
+
+For the source-only endpoint and reserved event namespaces, see [event source contract](event-sources-v1.md).
 
 Event envelope example:
 

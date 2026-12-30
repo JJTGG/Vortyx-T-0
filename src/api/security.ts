@@ -3,10 +3,10 @@ import { NextResponse } from "next/server"
 import { API_VERSION, API_VERSION_HEADER, ERROR_CODES, type ApiError } from "@/api/contract"
 import { ServiceError } from "@/durable/service"
 
-const digest = (value: string) => createHash("sha256").update(value).digest()
+export const digest = (value: string) => createHash("sha256").update(value).digest()
 
 /** Explicit per-user bearer credentials; absent or invalid config fails closed. */
-export function authenticate(request: Request, config = process.env.VORTYX_API_TOKENS): string {
+export function userCredentials(config = process.env.VORTYX_API_TOKENS): [string, string][] {
   let entries: [string, string][]
   try {
     const parsed: unknown = JSON.parse(config || "{}")
@@ -16,14 +16,32 @@ export function authenticate(request: Request, config = process.env.VORTYX_API_T
       !/^[a-zA-Z0-9_-]{1,64}$/.test(id) || typeof token !== "string" || !/^[\x21-\x7e]{32,256}$/.test(token)) ||
       new Set(entries.map(([, token]) => token)).size !== entries.length) throw Error()
   } catch { throw new ServiceError(503, "API credentials not configured") }
+  return entries
+}
+
+export function bearerDigest(request: Request): Buffer {
   const match = /^Bearer ([\x21-\x7e]{32,256})$/.exec(request.headers.get("authorization") || "")
   if (!match) throw new ServiceError(401, "Authentication required")
-  const supplied = digest(match[1])
+  return digest(match[1])
+}
+
+export function authenticate(request: Request, config = process.env.VORTYX_API_TOKENS): string {
+  const entries = userCredentials(config)
+  const supplied = bearerDigest(request)
   let user: string | undefined
   for (const [id, token] of entries) {
     if (timingSafeEqual(supplied, digest(token))) user = id
   }
   if (!user) throw new ServiceError(401, "Invalid credentials")
+  // Fail closed for a credential accidentally assigned both application and source roles.
+  let sources: unknown
+  try { sources = JSON.parse(process.env.VORTYX_EVENT_SOURCES || "{}") } catch { /* invalid source configuration is unavailable at its own boundary */ }
+  if (sources && typeof sources === "object" && !Array.isArray(sources)) {
+    for (const entry of Object.values(sources)) {
+      if (entry && typeof entry === "object" && typeof (entry as { token?: unknown }).token === "string" &&
+          timingSafeEqual(supplied, digest((entry as { token: string }).token))) throw new ServiceError(503, "Credential role conflict")
+    }
+  }
   return user
 }
 

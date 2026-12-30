@@ -10,7 +10,9 @@ import type { DecisionLogEntry } from "@/decision-log/types"
 import type { FeedbackEntry } from "@/feedback/types"
 import { parseTimestamp } from "@/time/timestamp"
 
-export type Receipt = { event: Event; result: ProcessEventResult }
+import type { ObservationProvenance } from "@/observations/types"
+
+export type Receipt = { event: Event; result: ProcessEventResult; provenance?: ObservationProvenance }
 export type Snapshot = {
   version: 1
   state: UserState

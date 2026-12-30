@@ -13,6 +13,7 @@ const directory = mkdtempSync(path.join(tmpdir(), "vortyx-smoke-"))
 let filename = path.join(directory, "runtime.sqlite")
 const token = randomBytes(32).toString("hex")
 const otherToken = randomBytes(32).toString("hex")
+const sourceToken = randomBytes(32).toString("hex")
 const server = createServer()
 server.listen(0, "127.0.0.1")
 await once(server, "listening")
@@ -36,7 +37,7 @@ let child
 let logs = ""
 async function start() {
   child = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)], {
-    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", VORTYX_DB_PATH: filename, VORTYX_API_TOKENS: JSON.stringify({ smoke: token, other: otherToken }) },
+    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", VORTYX_DB_PATH: filename, VORTYX_API_TOKENS: JSON.stringify({ smoke: token, other: otherToken }), VORTYX_EVENT_SOURCES: JSON.stringify({ filetest: { userId: "smoke", token: sourceToken, allowedTypes: ["system"] } }) },
     stdio: ["ignore", "pipe", "pipe"],
   })
   for (const stream of [child.stdout, child.stderr]) stream.on("data", data => { logs += data.toString() })
@@ -82,11 +83,24 @@ try {
   assert.equal(feedback.status, 200)
   const originalFeedback = await feedback.json()
   assert.equal((await api("/api/v1/state", "PATCH", { proactiveEnabled: false })).status, 200)
+  const observation = { observation: { id: "source-local", type: "system", timestamp: input.event.timestamp, data: {} } }
+  const observed = await api("/api/v1/observations", "POST", observation, sourceToken)
+  assert.equal(observed.status, 200)
+  const ack = await observed.json()
+  assert.deepEqual(ack, { eventId: ack.eventId, sourceId: "filetest", observationId: "source-local", replayed: false })
+  assert.equal((await api("/api/v1/inspect", "GET", undefined, sourceToken)).status, 401)
   const disabled = await api("/api/v1/events", "POST", { event: { ...input.event, id: "disabled", type: "signal" } })
   assert.equal(disabled.status, 200)
   assert.equal((await disabled.json()).decision.reason, "Proactive interactions are disabled")
   await stop()
   await start()
+  const sourceReplay = await api("/api/v1/observations", "POST", observation, sourceToken)
+  assert.equal(sourceReplay.status, 200)
+  assert.deepEqual(await sourceReplay.json(), { ...ack, replayed: true })
+  const sourceConflict = await api("/api/v1/observations", "POST", { observation: { ...observation.observation, data: { changed: true } } }, sourceToken)
+  assert.equal(sourceConflict.status, 409)
+  const sourceReceipt = await api("/api/v1/inspect?collection=receipts&eventId=" + encodeURIComponent(ack.eventId))
+  assert.deepEqual((await sourceReceipt.json()).page.items[0].provenance, { version: 1, sourceId: "filetest", observationId: "source-local" })
   // Legacy route and v1 must share the same committed receipt ledger.
   const replay = await api("/api/events", "POST", input)
   assert.equal(replay.status, 200)
@@ -130,7 +144,8 @@ try {
   assert.deepEqual(await (await api("/api/v1/state")).json(), loaded)
   assert.equal((await (await api("/api/v1/events", "POST", input)).json()).replayed, true)
   assert.deepEqual(await (await api("/api/v1/feedback", "POST", recorded)).json(), originalFeedback)
-  console.log("Runtime smoke passed: v1/legacy interoperability, WAIT recovery, isolation, feedback, opt-out, restart, online backup and restored runtime")
+  assert.deepEqual(await (await api("/api/v1/observations", "POST", observation, sourceToken)).json(), { ...ack, replayed: true })
+  console.log("Runtime smoke passed: authenticated observations, provenance, source replay, v1/legacy interoperability, WAIT recovery, isolation, feedback, opt-out, restart, online backup and restored runtime")
 } catch (error) {
   console.error(logs)
   throw error

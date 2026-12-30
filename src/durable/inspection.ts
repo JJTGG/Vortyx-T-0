@@ -41,6 +41,7 @@ function records(snapshot: Snapshot, collection: Collection) {
       ...eventMetadata(entry.event), lifecycle: entry.result.lifecycle,
       action: entry.result.decision.action, sourceOfDecision: entry.result.decision.source,
       reason: entry.result.decision.reason,
+      ...(entry.provenance ? { provenance: entry.provenance } : {}),
     }))
     case "inbox": return snapshot.interactions
     case "feedback": return snapshot.feedback
