@@ -1,4 +1,4 @@
-# T-2 event source contract (milestone 1)
+# T-2 event source contract
 
 Development contract, not a public service. The independent Core remains the decision authority; authenticated observations are inputs, not commands to speak or act.
 
@@ -32,4 +32,4 @@ Manual submissions cannot newly claim IDs starting obs: or source values startin
 
 Use the stable v1 error codes. 400: invalid envelope/observation or reserved namespace; 401: missing, unknown or wrong-role credential; 403: disallowed event type; 409: conflicting receipt; 413/415: transport errors; 503: configuration/runtime unavailable; 507: capacity. Retry transient failures with exactly the same observation and bounded backoff; stop on permanent validation, authorization or identity conflicts. An interrupted request may already have committed.
 
-This authenticates an operator-configured source identity, not the truth of its physical-world claims. No external source credentials, adapters, network polling, source health monitoring or production deployment are included yet.
+This authenticates an operator-configured source identity, not the truth of its physical-world claims. The [local JSON Lines adapter](local-jsonl-ingestion.md) implements the first bounded operator-driven source. No external source credentials, network polling, source health monitoring or production deployment are included.

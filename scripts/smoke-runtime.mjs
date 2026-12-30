@@ -1,8 +1,9 @@
 import assert from "node:assert/strict"
 import { randomBytes } from "node:crypto"
-import { spawn } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
+import { promisify } from "node:util"
 import { once } from "node:events"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { createServer } from "node:net"
@@ -61,6 +62,25 @@ async function api(url, method = "GET", body, credential = token) {
   assert.equal(response.headers.get("cache-control"), "no-store")
   return response
 }
+const batchFile = path.join(directory, "producer.jsonl")
+const runCommand = promisify(execFile)
+async function runAdapter(credential = sourceToken, expectedExit = 2) {
+  let output
+  try {
+    const result = await runCommand(process.execPath, ["scripts/ingest-observations.mjs", batchFile], {
+      timeout: 30_000,
+      env: { ...process.env, VORTYX_SOURCE_TOKEN: credential, VORTYX_API_ORIGIN: base },
+    })
+    assert.equal(expectedExit, 0)
+    output = result.stdout
+  } catch (error) {
+    assert.equal(error.code, expectedExit)
+    assert.equal(error.stderr, "")
+    output = error.stdout
+  }
+  assert.ok(!output.includes(sourceToken) && !output.includes(token) && !output.includes("file-private") && !output.includes("source-local"))
+  return output.trim().split("\n").map(line => JSON.parse(line))
+}
 try {
   await start()
   let recovered
@@ -84,16 +104,34 @@ try {
   const originalFeedback = await feedback.json()
   assert.equal((await api("/api/v1/state", "PATCH", { proactiveEnabled: false })).status, 200)
   const observation = { observation: { id: "source-local", type: "system", timestamp: input.event.timestamp, data: {} } }
+  // Simulate an independent producer writing a completed file, without invoking the Core.
+  const record = observation.observation
+  const second = { ...record, id: "file-second", data: { value: "file-private" } }
+  const fileBytes = [JSON.stringify(record), "{malformed", JSON.stringify(record), JSON.stringify({ ...record, id: "forbidden", type: "signal" }),
+    JSON.stringify(second), JSON.stringify({ ...record, data: { conflict: true } }), "", ""].join("\n")
+  writeFileSync(batchFile, fileBytes, { mode: 0o600 })
+  const unauthorizedBatch = await runAdapter(token, 3)
+  assert.deepEqual(unauthorizedBatch.at(-1).summary, { lines: 7, accepted: 0, replayed: 0, rejected: 0, skipped: 0, stopped: 1, unprocessed: 6 })
+  assert.equal(unauthorizedBatch[0].status, 401)
+  const firstBatch = await runAdapter()
+  assert.deepEqual(firstBatch.at(-1).summary, { lines: 7, accepted: 2, replayed: 1, rejected: 3, skipped: 1, stopped: 0, unprocessed: 0 })
+  assert.deepEqual(firstBatch.slice(0, -1).map(entry => entry.outcome), ["accepted", "rejected", "replayed", "rejected", "accepted", "rejected", "skipped"])
+  assert.equal(firstBatch[3].status, 403)
+  assert.equal(firstBatch[5].status, 409)
+  assert.equal(readFileSync(batchFile, "utf8"), fileBytes)
   const observed = await api("/api/v1/observations", "POST", observation, sourceToken)
   assert.equal(observed.status, 200)
   const ack = await observed.json()
-  assert.deepEqual(ack, { eventId: ack.eventId, sourceId: "filetest", observationId: "source-local", replayed: false })
+  assert.deepEqual(ack, { eventId: ack.eventId, sourceId: "filetest", observationId: "source-local", replayed: true })
   assert.equal((await api("/api/v1/inspect", "GET", undefined, sourceToken)).status, 401)
   const disabled = await api("/api/v1/events", "POST", { event: { ...input.event, id: "disabled", type: "signal" } })
   assert.equal(disabled.status, 200)
   assert.equal((await disabled.json()).decision.reason, "Proactive interactions are disabled")
   await stop()
   await start()
+  const repeatedBatch = await runAdapter()
+  assert.deepEqual(repeatedBatch.at(-1).summary, { lines: 7, accepted: 0, replayed: 3, rejected: 3, skipped: 1, stopped: 0, unprocessed: 0 })
+  assert.equal(readFileSync(batchFile, "utf8"), fileBytes)
   const sourceReplay = await api("/api/v1/observations", "POST", observation, sourceToken)
   assert.equal(sourceReplay.status, 200)
   assert.deepEqual(await sourceReplay.json(), { ...ack, replayed: true })
@@ -145,7 +183,11 @@ try {
   assert.equal((await (await api("/api/v1/events", "POST", input)).json()).replayed, true)
   assert.deepEqual(await (await api("/api/v1/feedback", "POST", recorded)).json(), originalFeedback)
   assert.deepEqual(await (await api("/api/v1/observations", "POST", observation, sourceToken)).json(), { ...ack, replayed: true })
-  console.log("Runtime smoke passed: authenticated observations, provenance, source replay, v1/legacy interoperability, WAIT recovery, isolation, feedback, opt-out, restart, online backup and restored runtime")
+  const restoredBatch = await runAdapter()
+  assert.deepEqual(restoredBatch, repeatedBatch)
+  assert.equal(readFileSync(batchFile, "utf8"), fileBytes)
+  assert.deepEqual(await (await api("/api/v1/state")).json(), loaded)
+  console.log("Runtime smoke passed: local JSON Lines CLI, partial batch isolation, file preservation, restored batch replay, authenticated observations, provenance, source replay, v1/legacy interoperability, WAIT recovery, isolation, feedback, opt-out, restart, online backup and restored runtime")
 } catch (error) {
   console.error(logs)
   throw error

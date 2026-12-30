@@ -65,7 +65,7 @@ Provisional capacity limits: 64 KiB HTTP body; bounded JSON depth/nodes/string c
 
 ## T-2 authenticated event sources (development branch)
 
-The optional source-only `POST /api/v1/observations` boundary normalizes source-local identities, commits provenance and acknowledges ingestion without exposing user state. See [event source contract](docs/event-sources-v1.md). No external source adapter is installed by this milestone.
+The optional source-only `POST /api/v1/observations` boundary normalizes source-local identities, commits provenance and acknowledges ingestion without exposing user state. See [event source contract](docs/event-sources-v1.md). The [local JSON Lines ingestion adapter](docs/local-jsonl-ingestion.md) lets operators submit completed observation files through this same scoped API. No live third-party integration is installed.
 
 ## Verification
 
