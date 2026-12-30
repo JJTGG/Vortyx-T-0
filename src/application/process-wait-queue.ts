@@ -35,6 +35,7 @@ export async function processWaitQueue(
   decisionLog?: DecisionLog,
   interactionHistory?: InteractionHistory,
   triggerEvent?: Event,
+  maxEntries = Infinity,
 ): Promise<ProcessWaitQueueResult[]> {
   return runSerial(queue, "queue", async () => {
     const dueEntries = queue.getDue({
@@ -43,7 +44,7 @@ export async function processWaitQueue(
     })
     const results: ProcessWaitQueueResult[] = []
 
-    for (const entry of dueEntries) {
+    for (const entry of dueEntries.slice(0, maxEntries)) {
       const evaluatingState = beginEvaluation("QUEUED")
 
       const evaluationEvent = entry.recommendation.action === "WAIT" &&

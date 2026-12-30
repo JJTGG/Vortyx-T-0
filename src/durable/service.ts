@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util"
-import { DurableStore, emptySnapshot, MAX_RECEIPTS, type Snapshot } from "@/durable/store"
+import { DurableStore, emptySnapshot, MAX_RECEIPTS, assertAdmission, isStorageCapacityError, type Snapshot } from "@/durable/store"
 import { COLLECTIONS, inspectPage, summary, type InspectionQuery } from "@/durable/inspection"
 import { runSerial } from "@/application/serial"
 import { ProactivityEngine } from "@/engine/engine"
@@ -60,7 +60,24 @@ function working(snapshot: Snapshot, provider?: IntelligenceProvider) {
   }
 }
 
+// Local, process-level admission and scheduler work bounds (not guaranteed SLAs).
+export const MAX_PENDING_PER_USER = 4
+export const MAX_PENDING_TOTAL = 16
+export const SCHEDULER_BATCH = 8
+export const SCHEDULER_SOFT_BUDGET_MS = 2000
+export type SchedulerReport = {
+  checked: number; processed: number; skippedBusy: number; failed: number; capacityFailures: number; deferred: number; durationMs: number
+}
+
 export class DurableService {
+  private pending = new Map<string, number>()
+  private pendingTotal = 0
+  private schedulerCursor = ""
+  private ticking = false
+  private lastReport: SchedulerReport | null = null
+
+  schedulerReport(): SchedulerReport | null { return this.lastReport ? { ...this.lastReport } : null }
+
   constructor(
     private readonly store: DurableStore,
     private readonly now: () => string = () => new Date().toISOString(),
@@ -95,15 +112,32 @@ export class DurableService {
   }
 
   /** Optimistic revision CAS across processes; only committed local inbox records are visible. */
-  private async mutate<T>(userId: string, fn: (snapshot: Snapshot) => Promise<{ result: T; changed: boolean }>): Promise<T> {
-    return runSerial(this.store, userId, async () => {
-      for (let attempt = 0; attempt < 5; attempt++) {
-        const { revision, snapshot } = await this.read(userId)
-        const { result, changed } = await fn(snapshot)
-        if (!changed || this.store.commit(userId, revision, snapshot)) return result
-      }
-      throw new ServiceError(503, "Concurrent update; retry the same event ID")
-    })
+  private async mutate<T>(userId: string, fn: (snapshot: Snapshot) => Promise<{ result: T; changed: boolean }>, attempts = 5): Promise<T> {
+    checkUser(userId)
+    const pending = this.pending.get(userId) ?? 0
+    if (pending >= MAX_PENDING_PER_USER || this.pendingTotal >= MAX_PENDING_TOTAL) {
+      throw new ServiceError(503, "Runtime busy; retry the same input")
+    }
+    this.pending.set(userId, pending + 1)
+    this.pendingTotal++
+    try {
+      return await runSerial(this.store, userId, async () => {
+        for (let attempt = 0; attempt < attempts; attempt++) {
+          const { revision, snapshot } = await this.read(userId)
+          const { result, changed } = await fn(snapshot)
+          if (!changed || this.store.commit(userId, revision, snapshot)) return result
+        }
+        throw new ServiceError(503, "Concurrent update; retry the same event ID")
+      })
+    } catch (error) {
+      if (isStorageCapacityError(error)) throw new ServiceError(507, "Durable storage capacity reached")
+      throw error
+    } finally {
+      const count = this.pending.get(userId)!
+      if (count === 1) this.pending.delete(userId)
+      else this.pending.set(userId, count - 1)
+      this.pendingTotal--
+    }
   }
 
   async view(userId: string) {
@@ -146,7 +180,8 @@ export class DurableService {
       }
       const now = this.clock()
       if (parseTimestamp(event.timestamp) > parseTimestamp(now)) throw new ServiceError(400, "Future event timestamp")
-      if (snapshot.receipts.length >= MAX_RECEIPTS || Buffer.byteLength(JSON.stringify(snapshot)) > 24 * 1024 * 1024) throw new ServiceError(507, "Event ledger capacity reached")
+      if (snapshot.receipts.length >= MAX_RECEIPTS) throw new ServiceError(507, "Event ledger capacity reached")
+      assertAdmission(snapshot)
       const work = working(snapshot, this.provider)
       const result = await processEvent(event, snapshot.state, work.engine, work.delivery, work.log, work.history, work.queue, now)
       if (!snapshot.state.recentEvents.some(e => e.id === event.id)) snapshot.state = appendRecentEvent(snapshot.state, event)
@@ -158,28 +193,47 @@ export class DurableService {
       work.save()
       if (snapshot.waits.length > 32) throw new ServiceError(507, "WAIT queue capacity reached")
       snapshot.receipts.push({ event, result })
+      assertAdmission(snapshot)
       return { changed: true, result: { ...result, state: snapshot.state, replayed: false } }
     })
   }
 
-  async tickUser(userId: string, now = this.clock()): Promise<number> {
+  async tickUser(userId: string, now = this.clock(), attempts = 5): Promise<number> {
     return this.mutate(userId, async snapshot => {
       const work = working(snapshot, this.provider)
-      const results = await processWaitQueue(now, snapshot.state, work.engine, work.queue, work.delivery, work.log, work.history)
+      const results = await processWaitQueue(now, snapshot.state, work.engine, work.queue, work.delivery, work.log, work.history, undefined, 1)
       this.assertDeliveryWindow(snapshot, work.delivery.getDelivered(), now)
       work.save()
       return { changed: results.length > 0, result: results.length }
-    })
+    }, attempts)
   }
 
   async tick(): Promise<number> {
-    const now = this.clock()
-    let processed = 0
-    for (const userId of this.store.dueUsers(now)) {
-      try { processed += await this.tickUser(userId, now) }
-      catch { console.error("Vortyx scheduler: user transaction failed; will retry") }
+    if (this.ticking) return 0
+    this.ticking = true
+    const start = performance.now()
+    const report: SchedulerReport = { checked: 0, processed: 0, skippedBusy: 0, failed: 0, capacityFailures: 0, deferred: 0, durationMs: 0 }
+    try {
+      const batch = this.store.rotatingDueUsers(this.clock(), this.schedulerCursor, SCHEDULER_BATCH)
+      for (const userId of batch) {
+        if (report.checked > 0 && performance.now() - start >= SCHEDULER_SOFT_BUDGET_MS) break
+        // Advance even if the user fails, so a poison row cannot starve subsequent users.
+        this.schedulerCursor = userId
+        report.checked++
+        if (this.pending.has(userId) || this.pendingTotal >= MAX_PENDING_TOTAL) { report.skippedBusy++; continue }
+        try { report.processed += await this.tickUser(userId, this.clock(), 1) }
+        catch (error) {
+          report.failed++
+          if (ServiceError.is(error) && error.status === 507) report.capacityFailures++
+        }
+      }
+      report.deferred = batch.length - report.checked
+      return report.processed
+    } finally {
+      this.ticking = false
+      report.durationMs = Math.round(performance.now() - start)
+      this.lastReport = report
     }
-    return processed
   }
 
   async preferences(userId: string, proactiveEnabled: boolean) {
@@ -204,6 +258,7 @@ export class DurableService {
         return { changed: false, result: prior }
       }
       snapshot.feedback.push(entry)
+      assertAdmission(snapshot)
       return { changed: true, result: entry }
     })
   }

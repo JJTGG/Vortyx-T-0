@@ -25,7 +25,12 @@ export function startScheduler(): void {
   const tick = async () => {
     if (running) return
     running = true
-    try { await durableRuntime().tick() }
+    try {
+      const runtime = durableRuntime()
+      await runtime.tick()
+      const report = runtime.schedulerReport()
+      if (report && report.checked > 0) console.info("Vortyx scheduler batch", JSON.stringify(report))
+    }
     catch { console.error("Vortyx scheduler unavailable; will retry") }
     finally { running = false }
   }

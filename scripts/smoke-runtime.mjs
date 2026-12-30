@@ -7,9 +7,10 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { createServer } from "node:net"
 import { DatabaseSync } from "node:sqlite"
+import { copyDatabase } from "./storage-recovery.mjs"
 
 const directory = mkdtempSync(path.join(tmpdir(), "vortyx-smoke-"))
-const filename = path.join(directory, "runtime.sqlite")
+let filename = path.join(directory, "runtime.sqlite")
 const token = randomBytes(32).toString("hex")
 const otherToken = randomBytes(32).toString("hex")
 const server = createServer()
@@ -119,7 +120,17 @@ try {
   assert.deepEqual((await history.json()).page.items, [originalFeedback.feedback])
   const oldState = await api("/api/state")
   assert.deepEqual(await oldState.json(), loaded)
-  console.log("Runtime smoke passed: v1 and legacy interoperability, startup WAIT recovery, credential isolation, durable feedback and opt-out, receipt replay across restart")
+  const backupFile = path.join(directory, "backup.sqlite")
+  const restoredFile = path.join(directory, "restored.sqlite")
+  assert.deepEqual(await copyDatabase(filename, backupFile), { users: 1, integrity: "ok" })
+  await stop()
+  assert.deepEqual(await copyDatabase(backupFile, restoredFile), { users: 1, integrity: "ok" })
+  filename = restoredFile
+  await start()
+  assert.deepEqual(await (await api("/api/v1/state")).json(), loaded)
+  assert.equal((await (await api("/api/v1/events", "POST", input)).json()).replayed, true)
+  assert.deepEqual(await (await api("/api/v1/feedback", "POST", recorded)).json(), originalFeedback)
+  console.log("Runtime smoke passed: v1/legacy interoperability, WAIT recovery, isolation, feedback, opt-out, restart, online backup and restored runtime")
 } catch (error) {
   console.error(logs)
   throw error

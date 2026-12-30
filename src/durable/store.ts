@@ -22,7 +22,21 @@ export type Snapshot = {
 }
 export type Revision = { revision: number; snapshot: Snapshot }
 export const MAX_RECEIPTS = 10_000
-const MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024
+export const MAX_SNAPSHOT_BYTES = 32 * 1024 * 1024
+export const ADMISSION_BYTES = 24 * 1024 * 1024
+
+export class StorageCapacityError extends Error {}
+export function isStorageCapacityError(error: unknown): boolean {
+  // Node SQLite reports SQLITE_FULL (13), possibly with an extended code.
+  return error instanceof StorageCapacityError || (error instanceof Error &&
+    "errcode" in error && typeof error.errcode === "number" && (error.errcode & 255) === 13)
+}
+
+export function assertAdmission(snapshot: Snapshot): void {
+  if (Buffer.byteLength(JSON.stringify(snapshot)) > ADMISSION_BYTES) {
+    throw new StorageCapacityError("User storage admission threshold reached")
+  }
+}
 
 export function emptySnapshot(state: UserState): Snapshot {
   return { version: 1, state, waits: [], interactions: [], feedback: [], decisions: [], receipts: [] }
@@ -75,7 +89,7 @@ export class DurableStore {
   commit(userId: string, expected: number, snapshot: Snapshot): boolean {
     if (snapshot.state.userId !== userId) throw Error("Snapshot user mismatch")
     const payload = JSON.stringify(snapshot)
-    if (Buffer.byteLength(payload) > MAX_SNAPSHOT_BYTES) throw Error("Durable user storage capacity reached")
+    if (Buffer.byteLength(payload) > MAX_SNAPSHOT_BYTES) throw new StorageCapacityError("Durable user storage capacity reached")
     const due = nextDue(snapshot)
     const result = expected === 0
       ? this.db.prepare("INSERT INTO user_snapshots VALUES (?,1,?,?) ON CONFLICT(user_id) DO NOTHING").run(userId, payload, due)
@@ -87,6 +101,19 @@ export class DurableStore {
     const time = parseTimestamp(now)
     if (!Number.isFinite(time)) throw Error("Invalid scheduler clock")
     return this.db.prepare("SELECT user_id FROM user_snapshots WHERE next_due<=? ORDER BY next_due,user_id LIMIT ?").all(time, limit).map(row => String(row.user_id))
+  }
+
+  /** Round-robin through due users, wrapping once without revisiting a user in a batch. */
+  rotatingDueUsers(now: string, after: string, limit: number): string[] {
+    const time = parseTimestamp(now)
+    if (!Number.isFinite(time) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw Error("Invalid scheduler batch")
+    const next = this.db.prepare("SELECT user_id FROM user_snapshots WHERE user_id>? AND next_due<=? ORDER BY user_id LIMIT ?")
+      .all(after, time, limit).map(row => String(row.user_id))
+    if (next.length < limit && after) {
+      next.push(...this.db.prepare("SELECT user_id FROM user_snapshots WHERE user_id<=? AND next_due<=? ORDER BY user_id LIMIT ?")
+        .all(after, time, limit - next.length).map(row => String(row.user_id)))
+    }
+    return next
   }
 
   close(): void { this.db.close() }

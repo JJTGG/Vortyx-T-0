@@ -36,5 +36,8 @@ jobs:
       - name: Production build
         run: npm run build
 
+      - name: SQLite backup and recovery drill
+        run: node scripts/test-storage-recovery.mjs
+
       - name: Runtime restart smoke test
         run: node scripts/smoke-runtime.mjs

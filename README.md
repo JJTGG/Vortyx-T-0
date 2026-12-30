@@ -55,9 +55,9 @@ All routes require `Authorization: Bearer <token>`. The credential determines th
 - `PATCH /api/v1/state`: JSON `{proactiveEnabled:false}` (or true). Durable opt-out governs future evaluation.
 - `POST /api/v1/feedback`: JSON `{eventId,outcome,data}` where outcome is USER_RESPONDED or IGNORED and data is a JSON object. Only existing interactions for the credential owner qualify; identical retries return the recorded feedback and conflicting outcomes return 409.
 
-The Node runtime runs a non-overlapping scheduler tick every five seconds and on startup. Due times and expiry are persisted; fresh observations may trigger event/state/evidence WAITs. Atomic revision compare-and-swap commits state, WAITs, local inbox, feedback, logs and event receipts together. Multiple processes sharing one local SQLite file may evaluate the same input, but only one revision commits; provider execution must be side-effect-free. Restart recovers committed work. No claim of exactly-once external delivery, multi-host SQLite support, or uninterrupted scheduler execution while the process is stopped.
+The Node runtime runs a non-overlapping scheduler tick every five seconds and on startup, with rotating bounded batches and local mutation admission limits. See [local operations and recovery](docs/operations.md) for the operator runbook. Due times and expiry are persisted; fresh observations may trigger event/state/evidence WAITs. Atomic revision compare-and-swap commits state, WAITs, local inbox, feedback, logs and event receipts together. Multiple processes sharing one local SQLite file may evaluate the same input, but only one revision commits; provider execution must be side-effect-free. Restart recovers committed work. No claim of exactly-once external delivery, multi-host SQLite support, or uninterrupted scheduler execution while the process is stopped.
 
-Provisional capacity limits: 64 KiB HTTP body; bounded JSON depth/nodes/string content; 32 pending WAITs per user, three reconsiderations, 24-hour initial WAIT horizon; 10,000 event receipts per user (no silent eviction), 24 MiB submission admission threshold and 32 MiB hard snapshot cap, latest 1,000 decision log entries. These are local engineering limits; storage/retention operations, deployment sizing and external delivery adapters require separate specification.
+Provisional capacity limits: 64 KiB HTTP body; bounded JSON depth/nodes/string content; 32 pending WAITs per user, three reconsiderations, 24-hour initial WAIT horizon; 10,000 event receipts per user (no silent eviction), 24 MiB new receipt/feedback admission threshold and 32 MiB hard snapshot cap, latest 1,000 decision log entries. These are local engineering limits; backup/restore commands are implemented; retention/compaction policy, deployment sizing and external delivery adapters require separate specification.
 
 ## T-1 runtime inspection (development branch)
 
@@ -76,6 +76,7 @@ npm test
 npx --no-install tsc --noEmit --incremental false
 npm run lint
 npm run build
+node scripts/test-storage-recovery.mjs
 node scripts/smoke-runtime.mjs
 ```
 
