@@ -5,42 +5,8 @@ import {
   useState,
 } from "react"
 import { Inspector } from "./inspector"
-
-type DecisionAction =
-  | "SPEAK"
-  | "WAIT"
-  | "SILENCE"
-
-type RuntimeResponse = {
-  eventId: string
-  decision: {
-    action: DecisionAction
-    reason: string
-    source: string
-    eventId: string
-    recommendation?: unknown
-  }
-  interaction: {
-    eventId: string
-    message: string
-    reason: string
-  } | null
-  lifecycle: string
-  state: {
-    userId: string
-    preferences: {
-      proactiveEnabled: boolean
-    }
-    recentEvents: Array<{
-      id: string
-      type: string
-      timestamp: string
-      source: string
-      data: Record<string, unknown>
-    }>
-  }
-}
-
+import { API_V1, type EventResponse as RuntimeResponse } from "@/api/contract"
+import type { DecisionAction } from "@/engine/types"
 
 const initialEventData = JSON.stringify(
   {
@@ -101,7 +67,7 @@ export default function Home() {
 
     try {
       const response = await fetch(
-        "/api/state", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" },
+        API_V1.state, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" },
       )
 
       const body = await response.json()
@@ -155,7 +121,7 @@ export default function Home() {
       }
 
       const response = await fetch(
-        "/api/events",
+        API_V1.events,
         {
           method: "POST",
           headers: {

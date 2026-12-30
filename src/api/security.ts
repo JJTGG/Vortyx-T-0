@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto"
 import { NextResponse } from "next/server"
+import { API_VERSION, API_VERSION_HEADER, ERROR_CODES, type ApiError } from "@/api/contract"
 import { ServiceError } from "@/durable/service"
 
 const digest = (value: string) => createHash("sha256").update(value).digest()
@@ -34,7 +35,7 @@ const MAX_BODY = 65_536
 export async function readBody(request: Request): Promise<Record<string, unknown>> {
   const length = request.headers.get("content-length")
   if (length && Number(length) > MAX_BODY) throw new ServiceError(413, "Request too large")
-  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) throw new ServiceError(415, "JSON required")
+  if (request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase() !== "application/json") throw new ServiceError(415, "JSON required")
   if (!request.body) throw new ServiceError(400, "Body required")
   const reader = request.body.getReader()
   let total = 0
@@ -56,11 +57,14 @@ export async function readBody(request: Request): Promise<Record<string, unknown
 }
 
 export function response(value: unknown, status = 200): NextResponse {
-  return NextResponse.json(value, { status, headers: { "Cache-Control": "no-store" } })
+  return NextResponse.json(value, { status, headers: { "Cache-Control": "no-store", [API_VERSION_HEADER]: API_VERSION } })
 }
 
 export function errorResponse(error: unknown): NextResponse {
-  if (error instanceof ServiceError) return response({ error: error.message }, error.status)
+  if (ServiceError.is(error) && Object.hasOwn(ERROR_CODES, error.status)) {
+    const code = ERROR_CODES[error.status as keyof typeof ERROR_CODES]
+    return response({ error: error.message, code } satisfies ApiError, error.status)
+  }
   console.error("Vortyx API transaction failed")
-  return response({ error: "Runtime unavailable" }, 503)
+  return response({ error: "Runtime unavailable", code: ERROR_CODES[503] } satisfies ApiError, 503)
 }

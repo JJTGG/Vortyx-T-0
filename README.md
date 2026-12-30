@@ -44,14 +44,16 @@ Paste the token into the Control Room password field; it is not saved in browser
 
 The runtime stores user snapshots in `.vortyx/runtime.sqlite` (override via `VORTYX_DB_PATH`); it lazily imports the prior versioned file state on first mutation without deleting it. Back up the SQLite database using a consistent SQLite backup or while all writers are stopped; do not copy only the main database file while WAL writers are active.
 
-## Authenticated API
+## Authenticated API v1
+
+The canonical application boundary is /api/v1; existing unversioned routes remain compatibility aliases. See [Application API v1](docs/application-api-v1.md) for the wire contract, errors, retry rules and integration guidance.
 
 All routes require `Authorization: Bearer <token>`. The credential determines the user. Optional userId claims must match.
 
-- `POST /api/events`: JSON `{event:{id,type,timestamp,source,data}}`. Use the same ID and payload when retrying. A successful replay returns the original decision and current state with `replayed:true`; changed payload with the same ID returns 409. Do not treat the replayed historical interaction as newly delivered. Future events and oversized/invalid data are rejected.
-- `GET /api/state`: current state and durable interaction inbox. The inbox is the local delivery destination; read-only, no external notification is sent.
-- `PATCH /api/state`: JSON `{proactiveEnabled:false}` (or true). Durable opt-out governs future evaluation.
-- `POST /api/feedback`: JSON `{eventId,outcome,data}` where outcome is USER_RESPONDED or IGNORED and data is a JSON object. Only existing interactions for the credential owner qualify; identical retries return the recorded feedback and conflicting outcomes return 409.
+- `POST /api/v1/events`: JSON `{event:{id,type,timestamp,source,data}}`. Use the same ID and payload when retrying. A successful replay returns the original decision and current state with `replayed:true`; changed payload with the same ID returns 409. Do not treat the replayed historical interaction as newly delivered. Future events and oversized/invalid data are rejected.
+- `GET /api/v1/state`: current state and durable interaction inbox. The inbox is the local delivery destination; read-only, no external notification is sent.
+- `PATCH /api/v1/state`: JSON `{proactiveEnabled:false}` (or true). Durable opt-out governs future evaluation.
+- `POST /api/v1/feedback`: JSON `{eventId,outcome,data}` where outcome is USER_RESPONDED or IGNORED and data is a JSON object. Only existing interactions for the credential owner qualify; identical retries return the recorded feedback and conflicting outcomes return 409.
 
 The Node runtime runs a non-overlapping scheduler tick every five seconds and on startup. Due times and expiry are persisted; fresh observations may trigger event/state/evidence WAITs. Atomic revision compare-and-swap commits state, WAITs, local inbox, feedback, logs and event receipts together. Multiple processes sharing one local SQLite file may evaluate the same input, but only one revision commits; provider execution must be side-effect-free. Restart recovers committed work. No claim of exactly-once external delivery, multi-host SQLite support, or uninterrupted scheduler execution while the process is stopped.
 
@@ -59,7 +61,7 @@ Provisional capacity limits: 64 KiB HTTP body; bounded JSON depth/nodes/string c
 
 ## T-1 runtime inspection (development branch)
 
-`GET /api/inspect` returns the authenticated user's committed revision, preferences, counts and next due time. Add `collection=decisions|waits|receipts|inbox|feedback`, `limit=1..50`, optional exact `eventId`, and offset for pagination. Subsequent pages must include the returned revision; if the user snapshot changed, the API returns 409 and the client restarts at offset zero. The item payload is capped at 512 KiB per page; raw event data and provider context are not included in listings. Counts are retained committed records, not lifetime metrics. The Control Room provides manual read-only inspection.
+`GET /api/v1/inspect` returns the authenticated user's committed revision, preferences, counts and next due time. Add `collection=decisions|waits|receipts|inbox|feedback`, `limit=1..50`, optional exact `eventId`, and offset for pagination. Subsequent pages must include the returned revision; if the user snapshot changed, the API returns 409 and the client restarts at offset zero. The item payload is capped at 512 KiB per page; raw event data and provider context are not included in listings. Counts are retained committed records, not lifetime metrics. The Control Room provides manual read-only inspection.
 
 ## Verification
 

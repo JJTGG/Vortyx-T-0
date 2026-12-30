@@ -21,8 +21,19 @@ import type { IntelligenceProvider } from "@/intelligence/provider"
 import type { FeedbackEntry } from "@/feedback/types"
 import type { InteractionHistoryEntry } from "@/interaction/history"
 
+// Next.js can bundle route modules separately while sharing the global runtime.
+// Symbol.for preserves the error identity across those module instances.
+const SERVICE_ERROR_BRAND = Symbol.for("vortyx.service-error.v1")
 export class ServiceError extends Error {
+  readonly [SERVICE_ERROR_BRAND] = true
   constructor(public readonly status: number, message: string) { super(message) }
+
+  static is(value: unknown): value is ServiceError {
+    return typeof value === "object" && value !== null &&
+      (value as ServiceError)[SERVICE_ERROR_BRAND] === true &&
+      typeof (value as ServiceError).message === "string" &&
+      Number.isInteger((value as ServiceError).status)
+  }
 }
 
 function checkUser(userId: string): void {

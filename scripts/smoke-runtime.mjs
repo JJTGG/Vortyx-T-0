@@ -11,6 +11,7 @@ import { DatabaseSync } from "node:sqlite"
 const directory = mkdtempSync(path.join(tmpdir(), "vortyx-smoke-"))
 const filename = path.join(directory, "runtime.sqlite")
 const token = randomBytes(32).toString("hex")
+const otherToken = randomBytes(32).toString("hex")
 const server = createServer()
 server.listen(0, "127.0.0.1")
 await once(server, "listening")
@@ -25,7 +26,7 @@ const past = new Date(Date.now() - 60_000).toISOString()
 const event = { id: "recover", type: "signal", source: "smoke", timestamp: past, data: {} }
 const snapshot = { version: 1, state: { userId: "smoke", preferences: { proactiveEnabled: true }, recentEvents: [event] },
   waits: [{ event, queuedAt: past, recommendation: { action: "WAIT", reason: "test", evidence: [], reconsiderWhen: { type: "event", eventType: "signal" }, expiresAt: new Date(Date.now() - 1000).toISOString() } }],
-  interactions: [], feedback: [], decisions: [], receipts: [] }
+  interactions: [{ eventId: "historical", message: "Prior local interaction", reason: "smoke fixture", initiatedAt: past }], feedback: [], decisions: [], receipts: [] }
 db.exec("CREATE TABLE user_snapshots(user_id TEXT PRIMARY KEY,revision INTEGER NOT NULL CHECK(revision>=1),payload TEXT NOT NULL,next_due INTEGER) STRICT")
 db.prepare("INSERT INTO user_snapshots VALUES (?,1,?,?)").run("smoke", JSON.stringify(snapshot), Date.now() - 1000)
 db.close()
@@ -34,13 +35,13 @@ let child
 let logs = ""
 async function start() {
   child = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)], {
-    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", VORTYX_DB_PATH: filename, VORTYX_API_TOKENS: JSON.stringify({ smoke: token }) },
+    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", VORTYX_DB_PATH: filename, VORTYX_API_TOKENS: JSON.stringify({ smoke: token, other: otherToken }) },
     stdio: ["ignore", "pipe", "pipe"],
   })
   for (const stream of [child.stdout, child.stderr]) stream.on("data", data => { logs += data.toString() })
   for (let i = 0; i < 100; i++) {
     if (child.exitCode !== null) throw Error("Runtime exited before ready")
-    try { if ((await fetch(base + "/api/state")).status === 401) return } catch { /* starting */ }
+    try { if ((await fetch(base + "/api/v1/state")).status === 401) return } catch { /* starting */ }
     await delay(200)
   }
   throw Error("Runtime did not become ready")
@@ -52,8 +53,11 @@ async function stop() {
   const timeout = setTimeout(() => child.kill("SIGKILL"), 5000)
   try { await exited } finally { clearTimeout(timeout) }
 }
-async function api(url, method = "GET", body) {
-  return fetch(base + url, { method, headers: { Authorization: "Bearer " + token, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined })
+async function api(url, method = "GET", body, credential = token) {
+  const response = await fetch(base + url, { method, headers: { Authorization: "Bearer " + credential, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined })
+  assert.equal(response.headers.get("x-vortyx-api-version"), "1")
+  assert.equal(response.headers.get("cache-control"), "no-store")
+  return response
 }
 try {
   await start()
@@ -67,26 +71,55 @@ try {
   }
   assert.equal(recovered.waits.length, 0, "startup scheduler must recover expired work")
   assert.equal(recovered.decisions.at(-1).reason, "WAIT has expired")
-  assert.equal((await api("/api/state?userId=other")).status, 403)
+  assert.equal((await api("/api/v1/state?userId=other")).status, 403)
   const input = { event: { id: "receipt", type: "system", source: "smoke", timestamp: new Date().toISOString(), data: {} } }
-  const sent = await api("/api/events", "POST", input)
+  const sent = await api("/api/v1/events", "POST", input)
   assert.equal(sent.status, 200)
   assert.equal((await sent.json()).replayed, false)
+  const recorded = { eventId: "historical", outcome: "USER_RESPONDED", data: { useful: true } }
+  const feedback = await api("/api/v1/feedback", "POST", recorded)
+  assert.equal(feedback.status, 200)
+  const originalFeedback = await feedback.json()
+  assert.equal((await api("/api/v1/state", "PATCH", { proactiveEnabled: false })).status, 200)
+  const disabled = await api("/api/v1/events", "POST", { event: { ...input.event, id: "disabled", type: "signal" } })
+  assert.equal(disabled.status, 200)
+  assert.equal((await disabled.json()).decision.reason, "Proactive interactions are disabled")
   await stop()
   await start()
+  // Legacy route and v1 must share the same committed receipt ledger.
   const replay = await api("/api/events", "POST", input)
   assert.equal(replay.status, 200)
-  assert.equal((await replay.json()).replayed, true)
-  const state = await api("/api/state")
+  const replayed = await replay.json()
+  assert.equal(replayed.replayed, true)
+  assert.equal(replayed.state.preferences.proactiveEnabled, false)
+  const repeatedFeedback = await api("/api/v1/feedback", "POST", recorded)
+  assert.equal(repeatedFeedback.status, 200)
+  assert.deepEqual(await repeatedFeedback.json(), originalFeedback)
+  const conflicting = await api("/api/v1/feedback", "POST", { ...recorded, outcome: "IGNORED" })
+  assert.equal(conflicting.status, 409)
+  assert.equal((await conflicting.json()).code, "CONFLICT")
+  const privateFeedback = await api("/api/v1/feedback", "POST", recorded, otherToken)
+  assert.equal(privateFeedback.status, 404)
+  assert.equal((await privateFeedback.json()).code, "NOT_FOUND")
+  const state = await api("/api/v1/state")
   assert.equal(state.headers.get("cache-control"), "no-store")
-  assert.equal((await state.json()).state.recentEvents.at(-1).id, "receipt")
-  const inspected = await api("/api/inspect?collection=receipts&limit=1")
+  const loaded = await state.json()
+  assert.equal(loaded.state.recentEvents.at(-1).id, "disabled")
+  assert.equal(loaded.state.preferences.proactiveEnabled, false)
+  assert.equal(loaded.inbox.length, 1)
+  const isolated = await api("/api/v1/state", "GET", undefined, otherToken)
+  assert.equal((await isolated.json()).inbox.length, 0)
+  const inspected = await api("/api/v1/inspect?collection=receipts&limit=1")
   assert.equal(inspected.status, 200)
   const inspection = await inspected.json()
-  assert.equal(inspection.page.items[0].eventId, "receipt")
+  assert.equal(inspection.page.items[0].eventId, "disabled")
   assert.equal(inspection.summary.counts.waits, 0)
-  assert.equal((await api("/api/inspect?userId=other")).status, 403)
-  console.log("Runtime smoke passed: authenticated inspection, startup scheduler, authorization, committed receipt across server restart")
+  assert.equal((await api("/api/v1/inspect?userId=other")).status, 403)
+  const history = await api("/api/v1/inspect?collection=feedback&eventId=historical")
+  assert.deepEqual((await history.json()).page.items, [originalFeedback.feedback])
+  const oldState = await api("/api/state")
+  assert.deepEqual(await oldState.json(), loaded)
+  console.log("Runtime smoke passed: v1 and legacy interoperability, startup WAIT recovery, credential isolation, durable feedback and opt-out, receipt replay across restart")
 } catch (error) {
   console.error(logs)
   throw error

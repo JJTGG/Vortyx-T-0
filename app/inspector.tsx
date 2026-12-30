@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { API_V1 } from "@/api/contract"
 import type { Collection } from "@/durable/inspection"
 
 type Summary = {
@@ -45,7 +46,7 @@ export function Inspector({ token }: { token: string }) {
     if (eventId !== "") query.set("eventId", eventId)
     if (revision !== undefined) query.set("revision", String(revision))
     try {
-      const response = await fetch("/api/inspect?" + query, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" })
+      const response = await fetch(API_V1.inspect + "?" + query, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" })
       const data = await response.json()
       if (!response.ok) throw Error(response.status === 409 ? "Runtime state changed. Load the first page to refresh." : data.error || "Inspection failed")
       setSummary(data.summary)
