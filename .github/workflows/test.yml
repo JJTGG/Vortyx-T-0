@@ -41,3 +41,6 @@ jobs:
 
       - name: Runtime restart smoke test
         run: node scripts/smoke-runtime.mjs
+
+      - name: Independent worker restart and shutdown
+        run: node scripts/test-worker.mjs

@@ -38,7 +38,7 @@ let child
 let logs = ""
 async function start() {
   child = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(port)], {
-    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", VORTYX_DB_PATH: filename, VORTYX_API_TOKENS: JSON.stringify({ smoke: token, other: otherToken }), VORTYX_EVENT_SOURCES: JSON.stringify({ filetest: { userId: "smoke", token: sourceToken, allowedTypes: ["system"] } }) },
+    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", VORTYX_SCHEDULER_MODE: "web", VORTYX_DB_PATH: filename, VORTYX_API_TOKENS: JSON.stringify({ smoke: token, other: otherToken }), VORTYX_EVENT_SOURCES: JSON.stringify({ filetest: { userId: "smoke", token: sourceToken, allowedTypes: ["system"] } }) },
     stdio: ["ignore", "pipe", "pipe"],
   })
   for (const stream of [child.stdout, child.stderr]) stream.on("data", data => { logs += data.toString() })

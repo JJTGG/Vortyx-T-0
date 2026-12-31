@@ -1,14 +1,31 @@
-# T-1 local runtime operations and recovery
+# Local runtime operations and recovery (T-1, extended by T-3)
 
 Scope: a standalone local Node.js 24 runtime and persistent SQLite filesystem. This is not a multi-host service, uptime commitment, automated backup policy or production deployment.
 
 ## Scheduler
 
-The scheduler runs immediately at startup and every five seconds while the process runs. No overlap is allowed within a runtime instance. A tick selects at most eight due users in rotating user-ID order and processes at most one due WAIT per user, with a single optimistic commit attempt. A busy user is skipped rather than queued behind an HTTP mutation; failed work remains durable for later retry. The cursor advances after an attempted or skipped user, including failures, so persistent failure does not block the next batch. Cursor and reports are process-local and reset on restart; durable WAIT records and due times do not.
+The scheduler runs immediately at startup, then waits five seconds after each completed batch. No overlap is allowed within a runtime instance. A tick selects at most eight due users in rotating user-ID order and processes at most one due WAIT per user, with a single optimistic commit attempt. A busy user is skipped rather than queued behind an HTTP mutation; failed work remains durable for later retry. The cursor advances after an attempted or skipped user, including failures, so persistent failure does not block the next batch. Cursor and reports are process-local and reset on restart; durable WAIT records and due times do not.
 
 The tick stops starting additional user work after a two-second soft budget (checked between user transactions). This is **not** a hard two-second deadline: one started evaluation may take up to its existing provider timeout, and SQLite contention and synchronous work can extend elapsed time. A fresh clock is read for each user. No event-only trigger is discarded to meet a scheduler budget; event submission still evaluates all matching queued WAITs within the existing 32-entry bound. Provider evaluation must remain side-effect-free.
 
 The runtime emits aggregate structured scheduler batch logs when work is selected: checked, processed, skippedBusy, failed, capacityFailures, deferred (unattempted entries in the selected batch, not the entire backlog), durationMs. No user IDs, event content or credential details. Repeated failure/capacity counts warrant operator attention. Reports are not persisted, and no public health/metrics endpoint or automated alerting is claimed.
+
+### Independent worker (T-3)
+
+Default mode remains `web`: the application starts its own scheduler. For separate scheduling, stop the existing writers and start the web process and worker from the repository root with the **same** environment:
+
+```sh
+export VORTYX_SCHEDULER_MODE=worker
+export VORTYX_DB_PATH=/absolute/private/runtime.sqlite
+npm run start    # web process, scheduler disabled
+npm run worker   # separate supervised process
+```
+
+The web and worker commands run in separate terminals/processes. The worker can start without HTTP or API credentials. Both modes use the same durable service and database; an unknown scheduler mode or a missing/non-absolute database path in worker mode is rejected. Node 24's native TypeScript transform and source-alias resolver run the existing service without a separate bundle. Use an operator process supervisor to restart a failed worker; no supervisor or service manager is installed by this repository.
+
+Run exactly one worker in this local configuration. There is no distributed lease or automatic fallback to web scheduling if the worker stops. The existing SQLite optimistic revision checks still prevent conflicting committed revisions, not duplicate evaluations. Use the same absolute database path and working directory for both processes and all recovery commands. Do not create separate SQLite copies for web and worker.
+
+SIGINT/SIGTERM stops admission of new scheduler batches and waits for the current batch before closing the worker's SQLite connection. A 30-second shutdown timer exits nonzero if draining does not finish (synchronous blocking can delay that timer); a supervisor should enforce an external hard deadline. Committed work is preserved and uncommitted work remains due for retry. Startup and shutdown emit generic status messages; the existing aggregate batch reports remain unchanged. This is still a local worker, not a production deployment or an external delivery adapter.
 
 ## Capacity and admission
 
@@ -42,6 +59,7 @@ npm run lint
 npm run build
 node scripts/test-storage-recovery.mjs
 node scripts/smoke-runtime.mjs
+node scripts/test-worker.mjs
 ```
 
 The operational suite tests rotating batches, poisoned users, busy admission, non-overlap, capacity rejection and durable retries. The standalone storage drill backs up while a writer holds a WAL database open, verifies full snapshot equality after restore, rejects destination collisions and invalid/corrupt sources. The production HTTP smoke starts, restarts, and boots a restored database, checking committed state, inbox, feedback, opt-out, replay and startup WAIT recovery.

@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint --max-warnings=0",
-    "test": "vitest run"
+    "test": "vitest run",
+    "worker": "node --experimental-transform-types scripts/worker.mjs"
   },
   "dependencies": {
     "next": "16.1.0",
